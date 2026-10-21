@@ -70,6 +70,8 @@
     msg('setupMsg', 'Checking…');
     try {
       const s = new L.GitHubStore(c);
+      try { await s._req('GET', 'https://api.github.com/repos/' + encodeURIComponent(c.owner) + '/' + encodeURIComponent(c.repo)); }
+      catch (e2) { if (e2.status === 404) { msg('setupMsg', 'This token can\'t see ' + c.owner + '/' + c.repo + '. Edit the token on GitHub: Repository access must be "Only select repositories" with fitness-data picked, and Contents set to Read and write.', 'err'); return; } throw e2; }
       await s.load();
       cfg = c; localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
       msg('setupMsg', 'Connected ✓', 'ok');
