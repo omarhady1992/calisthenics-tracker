@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<meta name="robots" content="noindex">
+<title>Calisthenics Tracker</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💪</text></svg>">
+</head>
+<body>
+<header class="top">
+  <h1>💪 Calisthenics Tracker</h1>
+  <div class="status" id="status"></div>
+</header>
+
+<!-- Setup / token -->
+<section id="setup" class="view" hidden>
+  <div class="card">
+    <h2>Connect your private data</h2>
+    <p>Your workouts, food and weight live in a <b>private</b> GitHub repo. This page only stores your token in this browser (localStorage) and talks directly to GitHub.</p>
+    <form id="setupForm" class="grid">
+      <label>Fine-grained token<input type="password" id="tokToken" autocomplete="off" required placeholder="github_pat_…"></label>
+      <div class="row">
+        <label>Owner<input id="tokOwner" value="omarhady1992" required></label>
+        <label>Repo<input id="tokRepo" value="fitness-data" required></label>
+      </div>
+      <label>File path<input id="tokPath" value="data.json" required></label>
+      <button class="primary" type="submit">Connect</button>
+      <div id="setupMsg" class="msg"></div>
+    </form>
+  </div>
+  <details class="card help" open>
+    <summary>How to create the token (2 minutes)</summary>
+    <ol>
+      <li>On GitHub go to <b>Settings → Developer settings → Personal access tokens → Fine-grained tokens</b>, or open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a>.</li>
+      <li>Name it e.g. <i>fitness tracker</i>, pick an expiration (up to 1 year).</li>
+      <li><b>Repository access → Only select repositories →</b> choose <code>fitness-data</code> only.</li>
+      <li><b>Permissions → Repository permissions → Contents → Read and write.</b> (Metadata: read-only is added automatically.) Leave everything else as "No access".</li>
+      <li>Click <b>Generate token</b>, copy it, paste it above. Do this once on each phone/browser you use.</li>
+    </ol>
+    <p class="muted">The token can only touch that one repo. If a device is lost, revoke the token on the same GitHub page.</p>
+  </details>
+</section>
+
+<main id="app" hidden>
+  <!-- Dashboard -->
+  <section id="v-dash" class="view">
+    <div class="cards2">
+      <div class="card stat"><div class="label">Protein today</div><div class="big" id="dProt">–</div><div class="bar"><span id="dProtBar"></span></div></div>
+      <div class="card stat"><div class="label" id="dKcalLbl">Calories today</div><div class="big" id="dKcal">–</div><div class="bar"><span id="dKcalBar"></span></div></div>
+      <div class="card stat"><div class="label">Weight (7-day avg)</div><div class="big" id="dWeight">–</div><div class="small" id="dWeightSub"></div></div>
+      <div class="card stat"><div class="label">This week</div><div class="big" id="dWeek">–</div><div class="small" id="dStreak"></div></div>
+    </div>
+    <div class="card" id="nextUp"></div>
+    <div class="card"><h3>Weight trend</h3><canvas id="cWeight" height="200"></canvas><p class="muted" id="cWeightEmpty"></p></div>
+    <div class="card"><h3>Workouts per week</h3><canvas id="cWeeks" height="180"></canvas></div>
+    <div class="card"><h3>Exercise progress</h3><select id="exSel"></select><canvas id="cEx" height="200"></canvas><p class="muted" id="cExEmpty"></p></div>
+  </section>
+
+  <!-- Workout -->
+  <section id="v-workout" class="view" hidden>
+    <form id="wForm" class="card grid">
+      <h2 id="wTitle">Log workout</h2>
+      <div class="row">
+        <label>Date<input type="date" id="wDate" required></label>
+        <label>Plan day<select id="wDay"></select></label>
+      </div>
+      <div id="wPlanNote" class="muted"></div>
+      <div id="wExercises"></div>
+      <button type="button" class="ghost" id="wAddEx">+ Add exercise</button>
+      <div class="row">
+        <label>Duration (min)<input type="number" id="wDur" min="1" max="300" inputmode="numeric"></label>
+        <label>RPE (1–10)<input type="number" id="wRpe" min="1" max="10" inputmode="numeric"></label>
+      </div>
+      <label>Notes<textarea id="wNotes" rows="2" placeholder="How did it feel?"></textarea></label>
+      <div class="row"><button class="primary" type="submit">Save workout</button><button type="button" class="ghost" id="wCancel" hidden>Cancel edit</button></div>
+      <div id="wMsg" class="msg"></div>
+    </form>
+  </section>
+
+  <!-- Food -->
+  <section id="v-food" class="view" hidden>
+    <form id="fForm" class="card grid">
+      <h2 id="fTitle">Log food</h2>
+      <div class="row">
+        <label>Date<input type="date" id="fDate" required></label>
+        <label>Meal<select id="fMeal"></select></label>
+      </div>
+      <div class="presets">
+        <label class="mult">× <input type="number" id="fMult" value="1" min="0.25" step="0.25" inputmode="decimal"></label>
+        <div id="fPresets" class="chips"></div>
+      </div>
+      <label>Description<input id="fDesc" required placeholder="e.g. chicken, rice and salad"></label>
+      <div class="row">
+        <label>Protein (g)<input type="number" id="fProt" min="0" step="0.1" required inputmode="decimal"></label>
+        <label>kcal<input type="number" id="fKcal" min="0" step="1" required inputmode="numeric"></label>
+      </div>
+      <div class="row"><button class="primary" type="submit">Save food</button><button type="button" class="ghost" id="fCancel" hidden>Cancel edit</button></div>
+      <div id="fMsg" class="msg"></div>
+    </form>
+    <div class="card"><h3 id="fDayTitle">Today</h3><div id="fDayList"></div></div>
+  </section>
+
+  <!-- Weight -->
+  <section id="v-weight" class="view" hidden>
+    <form id="kForm" class="card grid">
+      <h2 id="kTitle">Log weight</h2>
+      <div class="row">
+        <label>Date<input type="date" id="kDate" required></label>
+        <label>kg<input type="number" id="kKg" min="20" max="300" step="0.1" required inputmode="decimal"></label>
+      </div>
+      <div class="row"><button class="primary" type="submit">Save weight</button><button type="button" class="ghost" id="kCancel" hidden>Cancel edit</button></div>
+      <p class="muted">Tip: weigh in first thing in the morning, after the bathroom, before eating.</p>
+      <div id="kMsg" class="msg"></div>
+    </form>
+  </section>
+
+  <!-- Report -->
+  <section id="v-report" class="view" hidden>
+    <div class="card">
+      <div class="row center">
+        <button class="ghost" id="rPrev">‹</button>
+        <input type="date" id="rDate">
+        <button class="ghost" id="rNext">›</button>
+      </div>
+      <div id="rOut"></div>
+    </div>
+  </section>
+
+  <!-- History -->
+  <section id="v-history" class="view" hidden>
+    <div class="card">
+      <div class="chips" id="hFilter">
+        <button class="chip on" data-k="all">All</button><button class="chip" data-k="workouts">Workouts</button><button class="chip" data-k="food">Food</button><button class="chip" data-k="weight">Weight</button>
+      </div>
+      <div id="hList"></div>
+    </div>
+  </section>
+
+  <!-- Settings -->
+  <section id="v-settings" class="view" hidden>
+    <form id="sForm" class="card grid">
+      <h2>Targets</h2>
+      <div class="row">
+        <label>Protein g/day<input type="number" id="sProt" min="0"></label>
+        <label>Height cm<input type="number" id="sHeight" min="100" max="250"></label>
+      </div>
+      <div class="row">
+        <label>kcal min<input type="number" id="sKmin" min="0"></label>
+        <label>kcal max<input type="number" id="sKmax" min="0"></label>
+      </div>
+      <button class="primary" type="submit">Save targets</button>
+      <div id="sMsg" class="msg"></div>
+    </form>
+    <div class="card grid">
+      <h2>Backup</h2>
+      <button class="ghost" id="exportBtn">⬇ Export JSON</button>
+      <label class="ghost filebtn">⬆ Import JSON (replaces all data)<input type="file" id="importFile" accept="application/json,.json" hidden></label>
+      <div id="ioMsg" class="msg"></div>
+    </div>
+    <div class="card grid">
+      <h2>Connection</h2>
+      <p class="muted" id="connInfo"></p>
+      <button class="ghost" id="reloadBtn">↻ Reload from GitHub</button>
+      <button class="danger" id="logoutBtn">Forget token on this device</button>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs" id="tabs" hidden>
+  <button data-v="dash" class="on"><span>📊</span>Home</button>
+  <button data-v="workout"><span>🏋️</span>Workout</button>
+  <button data-v="food"><span>🍗</span>Food</button>
+  <button data-v="weight"><span>⚖️</span>Weight</button>
+  <button data-v="report"><span>📅</span>Report</button>
+  <button data-v="history"><span>📜</span>History</button>
+  <button data-v="settings"><span>⚙️</span>More</button>
+</nav>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
