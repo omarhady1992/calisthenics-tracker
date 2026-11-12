@@ -8,3 +8,13 @@ Personal, mobile-first tracker for workouts, food and body weight, with dashboar
 ## Token setup
 GitHub → Settings → Developer settings → Fine-grained tokens → Generate new token →
 Repository access: *Only select repositories* → `fitness-data` → Permissions: **Contents: Read and write** → Generate, then paste into the app.
+
+## Features
+
+- Protein and calorie rings against targets (defaults: 140 g protein, 1,600–1,700 kcal), with extra-activity burn shown next to calories.
+- Weight trend with a 7-day moving average; home and camp-clinic weigh-ins are separate series and never mixed.
+- Progression charts for dips, pseudo planche, handstand hold time and EMOM reps (uses structured sets when present, otherwise best-effort parsing of workout notes).
+- Rest-day tracker (Sunday week start, Africa/Cairo): target 2 rest days a week; warns before a 3rd training day in a row and when rest goes over 2 days.
+- Food favourites (usual breakfast, Zero bar, egg, 200 g cottage cheese) and an extra-activity log.
+
+Data stays in the private `fitness-data` repo. The `data.py` CLI there (and the trainer-bot copy) can log the new optional fields.

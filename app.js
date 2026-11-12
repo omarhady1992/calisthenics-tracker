@@ -7,7 +7,7 @@
   const CFG_KEY = 'fitTracker.cfg', CACHE_KEY = 'fitTracker.cache';
 
   let cfg = null, store = null, data = L.emptyData();
-  const editing = { workout: null, food: null, weight: null };
+  const editing = { workout: null, food: null, weight: null, activity: null };
   const charts = {};
 
   // ---------- status / messages ----------
@@ -155,8 +155,16 @@
       if (name && sets.length) exercises.push({ name, sets });
     });
     const rpe = Number($('wRpe').value);
+    const sets = exercises.map(e => {
+      const row = { exercise: e.name };
+      const unit = L.setUnit(e.sets);
+      const vals = (e.sets || []).map(L.setValue);
+      if (unit === 's') row.seconds = vals; else row.reps = vals;
+      row.sets = vals.length;
+      return row;
+    });
     return {
-      date: $('wDate').value, day: daySel.value, exercises,
+      date: $('wDate').value, day: daySel.value, exercises, sets,
       durationMin: Number($('wDur').value) || 0,
       rpe: rpe >= 1 && rpe <= 10 ? rpe : null,
       notes: $('wNotes').value.trim()
@@ -192,11 +200,30 @@
   function suggestDay() {
     const ws = L.weekStart(L.todayLocal());
     const done = new Set(data.workouts.filter(w => w.date >= ws).map(w => w.day));
-    return ['Day 1 Pull', 'Day 2 Push', 'Day 3 Legs', 'Day 4 EMOM'].find(d => !done.has(d)) || 'Day 1 Pull';
+    return ['Day 1 Pull', 'Day 2 Push', 'Day 3 Legs', 'Day 4 EMOM', 'Day 5 Skills'].find(d => !done.has(d)) || 'Day 1 Pull';
   }
 
   // ---------- food form ----------
   L.MEALS.forEach(m => $('fMeal').add(new Option(m, m)));
+  function renderFavourites() {
+    const box = $('fFavourites'); if (!box) return;
+    box.innerHTML = '';
+    const list = (data.settings && data.settings.favourites && data.settings.favourites.length)
+      ? data.settings.favourites : L.DEFAULT_FAVOURITES;
+    list.forEach(p => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'chip fav';
+      const est = p.estimate ? ' (est.)' : '';
+      b.textContent = p.label + ' · ' + p.proteinG + 'g' + est;
+      b.title = p.proteinG + ' g protein, ' + p.kcal + ' kcal' + (p.estimate ? ' — estimate' : '');
+      b.onclick = () => {
+        const r = L.applyFavourite(p, $('fMult').value);
+        $('fDesc').value = r.description; $('fProt').value = r.proteinG; $('fKcal').value = r.kcal;
+        if (r.meal && !editing.food) $('fMeal').value = r.meal;
+      };
+      box.appendChild(b);
+    });
+  }
+  renderFavourites();
   L.FOOD_PRESETS.forEach(p => {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'chip';
     b.textContent = p.label + ' · ' + p.proteinG + 'g'; b.title = p.proteinG + ' g protein, ' + p.kcal + ' kcal';
@@ -236,25 +263,71 @@
   }
 
   // ---------- weight form ----------
-  function resetWeight() { editing.weight = null; $('kTitle').textContent = 'Log weight'; $('kCancel').hidden = true; $('kDate').value = L.todayLocal(); $('kKg').value = ''; }
+  function resetWeight() {
+    editing.weight = null; $('kTitle').textContent = 'Log weight'; $('kCancel').hidden = true;
+    $('kDate').value = L.todayLocal(); $('kKg').value = ''; $('kSource').value = 'home'; $('kNotes').value = '';
+  }
   $('kCancel').addEventListener('click', resetWeight);
   $('kForm').addEventListener('submit', async ev => {
     ev.preventDefault();
-    const k = { date: $('kDate').value, kg: L.round1(Number($('kKg').value)) };
+    const k = { date: $('kDate').value, kg: L.round1(Number($('kKg').value)), source: $('kSource').value || 'home' };
+    const notes = $('kNotes').value.trim(); if (notes) k.notes = notes;
     const orig = editing.weight;
     const ok = await mutate(d => {
       if (orig) removeEntry(d.weight, orig);
-      d.weight = d.weight.filter(x => x.date !== k.date); // one weigh-in per day
+      d.weight = d.weight.filter(x => !(x.date === k.date && L.weightSource(x) === k.source));
       d.weight.push(k);
-    }, 'Log weight ' + k.date + ' ' + k.kg + ' kg', 'kMsg');
+    }, 'Log weight ' + k.date + ' ' + k.kg + ' kg (' + k.source + ')', 'kMsg');
     if (ok) resetWeight();
   });
-  function editWeight(k) { editing.weight = k; show('weight'); $('kTitle').textContent = 'Edit weight'; $('kCancel').hidden = false; $('kDate').value = k.date; $('kKg').value = k.kg; }
+  function editWeight(k) {
+    editing.weight = k; show('weight'); $('kTitle').textContent = 'Edit weight'; $('kCancel').hidden = false;
+    $('kDate').value = k.date; $('kKg').value = k.kg; $('kSource').value = L.weightSource(k); $('kNotes').value = k.notes || '';
+  }
+
+  // ---------- activity form ----------
+  function activityPreview() {
+    const draft = { date: $('aDate').value || L.todayLocal(), type: $('aType').value || 'activity', minutes: Number($('aMin').value) || 0, intensity: $('aInt').value, est_kcal: $('aKcal').value === '' ? null : Number($('aKcal').value) };
+    const kcal = L.estimateActivityKcal(draft, data);
+    const kg = L.latestWeightKg(data, draft.date);
+    const met = L.activityMet(draft.type, draft.intensity);
+    const over = $('aKcal').value !== '';
+    $('aEst').textContent = draft.minutes
+      ? ((over ? 'Using override: ' : 'Estimate: ') + kcal + ' kcal' + (kg ? ' · ' + met + ' MET × ' + kg + ' kg × ' + (draft.minutes / 60).toFixed(2) + ' h' : ''))
+      : 'Enter minutes to see an estimate (MET × latest weight).';
+  }
+  ['aType','aMin','aInt','aKcal','aDate'].forEach(id => { const el = $(id); if (el) el.addEventListener('input', activityPreview); if (el) el.addEventListener('change', activityPreview); });
+  function resetActivity(keepDate) {
+    editing.activity = null; $('aTitle').textContent = 'Log extra activity'; $('aCancel').hidden = true;
+    if (!keepDate) $('aDate').value = L.todayLocal();
+    $('aType').value = ''; $('aMin').value = ''; $('aInt').value = 'mod'; $('aKcal').value = '';
+    activityPreview();
+  }
+  $('aCancel').addEventListener('click', () => resetActivity());
+  $('aForm').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const a = { date: $('aDate').value, type: $('aType').value.trim(), minutes: Number($('aMin').value) || 0, intensity: $('aInt').value || 'mod' };
+    if ($('aKcal').value !== '') a.est_kcal = Math.round(Number($('aKcal').value));
+    const orig = editing.activity;
+    const ok = await mutate(d => {
+      if (!Array.isArray(d.activities)) d.activities = [];
+      if (orig) removeEntry(d.activities, orig);
+      d.activities.push(a);
+    }, (orig ? 'Edit' : 'Log') + ' activity ' + a.date + ' ' + a.type, 'aMsg');
+    if (ok) resetActivity(true);
+  });
+  function editActivity(a) {
+    editing.activity = a; show('weight');
+    $('aTitle').textContent = 'Edit activity'; $('aCancel').hidden = false;
+    $('aDate').value = a.date; $('aType').value = a.type || ''; $('aMin').value = a.minutes || '';
+    $('aInt').value = a.intensity || 'mod'; $('aKcal').value = a.est_kcal != null ? a.est_kcal : '';
+    activityPreview();
+  }
 
   // ---------- settings / import-export ----------
   $('sForm').addEventListener('submit', ev => {
     ev.preventDefault();
-    const s = { proteinTargetG: Number($('sProt').value), kcalTargetMin: Number($('sKmin').value), kcalTargetMax: Number($('sKmax').value), heightCm: Number($('sHeight').value) };
+    const s = { proteinTargetG: Number($('sProt').value), kcalTargetMin: Number($('sKmin').value), kcalTargetMax: Number($('sKmax').value), heightCm: Number($('sHeight').value) }; // favourites and other settings keys are preserved via Object.assign
     mutate(d => { Object.assign(d.settings, s); }, 'Update settings', 'sMsg');
   });
   $('exportBtn').addEventListener('click', () => {
@@ -286,7 +359,7 @@
     return d;
   }
   function del(kind, entry) {
-    if (!confirm('Delete this ' + (kind === 'workouts' ? 'workout' : kind === 'food' ? 'food entry' : 'weigh-in') + ' (' + entry.date + ')?')) return;
+    if (!confirm('Delete this ' + (kind === 'workouts' ? 'workout' : kind === 'food' ? 'food entry' : kind === 'activities' ? 'activity' : 'weigh-in') + ' (' + entry.date + ')?')) return;
     mutate(d => { removeEntry(d[kind], entry); }, 'Delete ' + kind + ' entry ' + entry.date);
   }
   function renderHistory() {
@@ -295,7 +368,8 @@
       (w.exercises || []).map(e => e.name + ' ' + (e.sets || []).map(L.setValue).join('/') + (L.setUnit(e.sets) === 's' ? 's' : '')).join(' · ') + (w.durationMin ? ' · ' + w.durationMin + ' min' : '') + (w.rpe ? ' · RPE ' + w.rpe : '') + (w.notes ? ' · "' + w.notes + '"' : ''),
       () => editWorkout(w), () => del('workouts', w)) }));
     if (hFilter === 'all' || hFilter === 'food') data.food.forEach(f => items.push({ date: f.date, k: 1, row: () => itemRow(f.date + ' · ' + f.meal + ': ' + f.description, f.proteinG + ' g protein · ' + f.kcal + ' kcal', () => editFood(f), () => del('food', f)) }));
-    if (hFilter === 'all' || hFilter === 'weight') data.weight.forEach(k => items.push({ date: k.date, k: 2, row: () => itemRow(k.date + ' · ' + k.kg + ' kg', 'Weigh-in', () => editWeight(k), () => del('weight', k)) }));
+    if (hFilter === 'all' || hFilter === 'weight') data.weight.forEach(k => items.push({ date: k.date, k: 2, row: () => itemRow(k.date + ' · ' + k.kg + ' kg', (L.weightSource(k) === 'clinic' ? 'Camp clinic' : 'Home') + (k.notes ? ' · ' + k.notes : ''), () => editWeight(k), () => del('weight', k)) }));
+    if (hFilter === 'all' || hFilter === 'activities') (data.activities || []).forEach(a => items.push({ date: a.date, k: 3, row: () => itemRow(a.date + ' · ' + a.type, (a.minutes || 0) + ' min · ' + (a.intensity || 'mod') + ' · ' + L.estimateActivityKcal(a, data) + ' kcal', () => editActivity(a), () => del('activities', a)) }));
     items.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.k - b.k));
     const list = $('hList'); list.innerHTML = items.length ? '' : '<p class="muted">Nothing logged yet.</p>';
     items.slice(0, 300).forEach(i => list.appendChild(i.row()));
@@ -309,34 +383,103 @@
     charts[key] = new Chart($(canvasId), config);
   }
   const gridOpts = { grid: { color: '#263047' }, ticks: { color: '#8b95ad' } };
+  function svgRing(pct, color, main, sub) {
+    const r = 42, c = 2 * Math.PI * r;
+    const p = Math.max(0, Math.min(1, pct));
+    const dash = (p * c).toFixed(1);
+    return '<svg viewBox="0 0 112 112" aria-hidden="true"><circle cx="56" cy="56" r="' + r + '" fill="none" stroke="#0e1426" stroke-width="10"/>' +
+      '<circle cx="56" cy="56" r="' + r + '" fill="none" stroke="' + color + '" stroke-width="10" stroke-linecap="round" stroke-dasharray="' + dash + ' ' + c.toFixed(1) + '" transform="rotate(-90 56 56)"/>' +
+      '<text class="rval" x="56" y="54" text-anchor="middle">' + esc(main) + '</text>' +
+      '<text class="rsub" x="56" y="70" text-anchor="middle">' + esc(sub) + '</text></svg>';
+  }
+  function renderRest() {
+    const r = L.restTracker(data, L.todayLocal());
+    $('restWarn').innerHTML = r.warnings.map(w => '<div class="warn-banner">' + esc(w.text) + '</div>').join('');
+    $('restWeek').innerHTML = r.days.map(d => '<span class="' + d.status + (d.isToday ? ' today' : '') + '">' + d.dow + '<br>' + (d.status === 'train' ? '🏋️' : d.status === 'rest' ? '💤' : '·') + '</span>').join('');
+    const left = Math.max(0, r.restTarget - r.restTaken);
+    $('restSummary').textContent = r.restTaken + ' / ' + r.restTarget + ' rest days so far this week (Sun–Sat, Cairo).' +
+      (r.restTaken > r.restTarget ? ' That is more rest than the 2-day target.' : (left ? ' ' + left + ' rest day' + (left === 1 ? '' : 's') + ' still to take.' : ' Target hit.'));
+  }
+  function lineChart(key, canvasId, emptyId, labels, datasets, emptyText) {
+    $(emptyId).textContent = labels.length ? '' : emptyText;
+    chart(key, canvasId, { type: 'line', data: { labels, datasets },
+      options: { plugins: { legend: { labels: { color: '#e8ecf5', boxWidth: 10, font: { size: 10 } } } }, scales: { x: gridOpts, y: Object.assign({ beginAtZero: true }, gridOpts) } } });
+  }
   function renderDash() {
-    const today = L.todayLocal(), s = data.settings, t = L.dayTotals(data, today);
-    $('dProt').textContent = t.proteinG + ' / ' + s.proteinTargetG + ' g';
-    $('dProtBar').style.width = Math.min(100, t.proteinG / s.proteinTargetG * 100) + '%';
-    $('dKcal').textContent = t.kcal + ' kcal'; $('dKcalLbl').textContent = 'Calories today (target ' + s.kcalTargetMin + '–' + s.kcalTargetMax + ')';
-    $('dKcalBar').style.width = Math.min(100, t.kcal / s.kcalTargetMax * 100) + '%';
-    $('dKcalBar').classList.toggle('over', t.kcal > s.kcalTargetMax);
-    const ws = L.weightSeries(data);
-    if (ws.length) {
-      const last = ws[ws.length - 1];
-      $('dWeight').textContent = last.avg7 + ' kg';
-      const bmi = s.heightCm ? L.round1(last.avg7 / Math.pow(s.heightCm / 100, 2)) : null;
-      $('dWeightSub').textContent = 'Last ' + last.kg + ' kg on ' + last.date + (bmi ? ' · BMI ' + bmi : '');
+    const today = L.todayLocal(), s = data.settings, rings = L.nutritionRings(data, today);
+    $('dProt').textContent = rings.proteinG + ' / ' + rings.proteinTarget + ' g';
+    $('dProtLeft').textContent = rings.proteinHit ? ('Target hit · +' + Math.abs(rings.proteinLeft) + ' g extra') : (rings.proteinLeft + ' g left');
+    $('dProtRing').innerHTML = svgRing(rings.proteinG / rings.proteinTarget, rings.proteinHit ? '#22c55e' : '#3b82f6', rings.proteinG + 'g', rings.proteinHit ? 'done' : rings.proteinLeft + ' left');
+    if ($('dProtBar')) $('dProtBar').style.width = Math.min(100, rings.proteinG / rings.proteinTarget * 100) + '%';
+
+    $('dKcal').textContent = rings.kcal + ' kcal';
+    $('dKcalLbl').textContent = 'Calories today (target ' + rings.kcalMin + '–' + rings.kcalMax + ')';
+    let kcalExtra = rings.kcalLeftLabel;
+    if (rings.burnKcal) kcalExtra += ' · burn ' + rings.burnKcal + ' kcal' + (rings.burnItems.length ? ' (' + rings.burnItems.map(a => a.type).join(', ') + ')' : '') + ' · net ' + rings.netKcal;
+    $('dKcalLeft').textContent = kcalExtra;
+    const kcalColor = rings.kcalStatus === 'over' ? '#f59e0b' : (rings.kcalStatus === 'in-range' ? '#22c55e' : '#3b82f6');
+    $('dKcalRing').innerHTML = svgRing(rings.kcal / rings.kcalMax, kcalColor, String(rings.kcal), rings.kcalStatus === 'in-range' ? 'in range' : (rings.kcalStatus === 'over' ? 'over' : rings.kcalMin - rings.kcal + ' left'));
+    if ($('dKcalBar')) {
+      $('dKcalBar').style.width = Math.min(100, rings.kcal / rings.kcalMax * 100) + '%';
+      $('dKcalBar').classList.toggle('over', rings.kcal > rings.kcalMax);
+    }
+
+    const bySrc = L.weightSeriesBySource(data);
+    const home = bySrc.home, clinic = bySrc.clinic;
+    if (home.length || clinic.length) {
+      const primary = home.length ? home[home.length - 1] : clinic[clinic.length - 1];
+      $('dWeight').textContent = primary.avg7 + ' kg';
+      const bmi = s.heightCm ? L.round1(primary.avg7 / Math.pow(s.heightCm / 100, 2)) : null;
+      const bits = [];
+      if (home.length) bits.push('Home last ' + home[home.length - 1].kg + ' kg (' + home[home.length - 1].date + ')');
+      if (clinic.length) bits.push('Clinic last ' + clinic[clinic.length - 1].kg + ' kg (' + clinic[clinic.length - 1].date + ')');
+      $('dWeightSub').textContent = bits.join(' · ') + (bmi ? ' · BMI ' + bmi : '');
     } else { $('dWeight').textContent = '–'; $('dWeightSub').textContent = 'No weigh-ins yet'; }
     const wpw = L.workoutsPerWeek(data, today, 8);
     $('dWeek').textContent = wpw[wpw.length - 1].count + ' / ' + L.PLANNED_PER_WEEK + ' sessions';
     $('dStreak').textContent = '🔥 ' + L.weekStreak(data, today) + ' wk streak · ' + L.logStreak(data, today) + ' day log streak · ' + L.proteinStreak(data, today) + ' day protein streak';
 
-    const next = suggestDay(), doneToday = data.workouts.some(w => w.date === today);
+    renderRest();
+
+    const next = suggestDay(), doneToday = data.workouts.some(w => w.date === today && /^Day\s\d/.test(w.day || ''));
+    const plan = L.PLAN[next] || { exercises: [] };
     $('nextUp').innerHTML = doneToday ? '<b>✅ Trained today.</b> Log your meals and hit ' + s.proteinTargetG + ' g protein.' :
-      '<b>Next up: ' + esc(next) + '</b><div class="muted">' + L.PLAN[next].exercises.map(e => esc(e.name) + ' ' + e.sets + '×' + (e.target != null ? e.target + (e.type === 'seconds' ? 's' : '') : 'max')).join(' · ') + '</div><button class="primary" id="goLog" style="margin-top:8px">Log this workout</button>';
+      '<b>Next up: ' + esc(next) + '</b><div class="muted">' + plan.exercises.map(e => esc(e.name) + ' ' + e.sets + '×' + (e.target != null ? e.target + (e.type === 'seconds' ? 's' : '') : 'max')).join(' · ') + '</div><button class="primary" id="goLog" style="margin-top:8px">Log this workout</button>';
     const g = $('goLog'); if (g) g.onclick = () => { show('workout'); daySel.value = next; prefill(next); };
 
-    $('cWeightEmpty').textContent = ws.length < 2 ? 'Log a few weigh-ins to see the trend.' : '';
-    chart('w', 'cWeight', { type: 'line', data: { labels: ws.map(x => x.date.slice(5)), datasets: [
-      { label: 'Weight', data: ws.map(x => x.kg), borderColor: '#3b82f6', backgroundColor: '#3b82f6', pointRadius: 3, tension: 0.2 },
-      { label: '7-day avg', data: ws.map(x => x.avg7), borderColor: '#22c55e', backgroundColor: '#22c55e', pointRadius: 0, borderWidth: 3, tension: 0.3 }] },
-      options: { plugins: { legend: { labels: { color: '#e8ecf5' } } }, scales: { x: gridOpts, y: gridOpts } } });
+    // Weight chart: union of dates, series only on their own dates (nulls so lines don't mix)
+    const allDates = Array.from(new Set(home.concat(clinic).map(x => x.date))).sort();
+    const mapSeries = (series, field) => {
+      const m = {}; series.forEach(x => { m[x.date] = x[field]; });
+      return allDates.map(d => (m[d] != null ? m[d] : null));
+    };
+    $('cWeightEmpty').textContent = allDates.length < 1 ? 'Log a few weigh-ins to see the trend.' : (allDates.length < 2 ? 'Log another weigh-in to see the trend.' : '');
+    const wSets = [];
+    if (home.length) {
+      wSets.push({ label: 'Home', data: mapSeries(home, 'kg'), borderColor: '#3b82f6', backgroundColor: '#3b82f6', pointRadius: 3, tension: 0.2, spanGaps: false });
+      wSets.push({ label: 'Home 7-day avg', data: mapSeries(home, 'avg7'), borderColor: '#93c5fd', backgroundColor: '#93c5fd', pointRadius: 0, borderWidth: 3, borderDash: [5, 4], tension: 0.3, spanGaps: true });
+    }
+    if (clinic.length) {
+      wSets.push({ label: 'Camp clinic', data: mapSeries(clinic, 'kg'), borderColor: '#f59e0b', backgroundColor: '#f59e0b', pointRadius: 3, tension: 0.2, spanGaps: false });
+      wSets.push({ label: 'Clinic 7-day avg', data: mapSeries(clinic, 'avg7'), borderColor: '#fcd34d', backgroundColor: '#fcd34d', pointRadius: 0, borderWidth: 3, borderDash: [5, 4], tension: 0.3, spanGaps: true });
+    }
+    chart('w', 'cWeight', { type: 'line', data: { labels: allDates.map(x => x.slice(5)), datasets: wSets },
+      options: { plugins: { legend: { labels: { color: '#e8ecf5', boxWidth: 10, font: { size: 10 } } } }, scales: { x: gridOpts, y: gridOpts } } });
+
+    const featured = L.featuredProgress(data);
+    const featMap = { dips: ['cDips', 'cDipsEmpty', 'dips'], planche: ['cPlanche', 'cPlancheEmpty', 'planche'], handstand: ['cHS', 'cHSEmpty', 'hs'], emom: ['cEmom', 'cEmomEmpty', 'emom'] };
+    featured.forEach(f => {
+      const ids = featMap[f.key]; if (!ids) return;
+      const unit = f.unit === 's' ? 's' : 'reps';
+      const datasets = f.emom
+        ? [{ label: 'Total EMOM reps', data: f.points.map(x => x.total), borderColor: '#a78bfa', backgroundColor: '#a78bfa', tension: 0.2, pointRadius: 3 }]
+        : [
+            { label: 'Best set (' + unit + ')', data: f.points.map(x => x.best), borderColor: '#f59e0b', backgroundColor: '#f59e0b', tension: 0.2, pointRadius: 3 },
+            { label: 'Total (' + unit + ')', data: f.points.map(x => x.total), borderColor: '#22c55e', backgroundColor: '#22c55e', tension: 0.2, pointRadius: 2 }
+          ];
+      lineChart(ids[2], ids[0], ids[1], f.points.map(x => x.date.slice(5)), datasets, 'No parsed ' + f.label.toLowerCase() + ' sets yet.');
+    });
+
     chart('wk', 'cWeeks', { type: 'bar', data: { labels: wpw.map(x => x.weekStart.slice(5)), datasets: [{ label: 'Sessions', data: wpw.map(x => x.count), backgroundColor: wpw.map(x => x.count >= L.PLANNED_PER_WEEK ? '#22c55e' : '#3b82f6') }] },
       options: { plugins: { legend: { display: false } }, scales: { x: gridOpts, y: Object.assign({ beginAtZero: true, suggestedMax: 5, ticks: { stepSize: 1, color: '#8b95ad' } }, { grid: gridOpts.grid }) } } });
 
@@ -384,13 +527,13 @@
   function renderAll() {
     const s = data.settings;
     $('sProt').value = s.proteinTargetG; $('sKmin').value = s.kcalTargetMin; $('sKmax').value = s.kcalTargetMax; $('sHeight').value = s.heightCm;
-    renderHistory(); renderFoodDay(); renderReport();
+    renderFavourites(); renderHistory(); renderFoodDay(); renderReport();
     if (!$('v-dash').hidden) renderDash();
   }
 
   // ---------- boot ----------
   $('wDate').value = $('fDate').value = $('kDate').value = L.todayLocal();
-  resetWorkout(); resetFood(); resetWeight();
+  resetWorkout(); resetFood(); resetWeight(); resetActivity();
   cfg = loadCfg();
   if (cfg && cfg.token) {
     startApp();

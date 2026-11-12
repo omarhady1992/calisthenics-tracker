@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#111827">
 <meta name="robots" content="noindex">
 <title>Calisthenics Tracker</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261112">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💪</text></svg>">
 </head>
 <body>
@@ -47,14 +47,40 @@
 <main id="app" hidden>
   <!-- Dashboard -->
   <section id="v-dash" class="view">
-    <div class="cards2">
-      <div class="card stat"><div class="label">Protein today</div><div class="big" id="dProt">–</div><div class="bar"><span id="dProtBar"></span></div></div>
-      <div class="card stat"><div class="label" id="dKcalLbl">Calories today</div><div class="big" id="dKcal">–</div><div class="bar"><span id="dKcalBar"></span></div></div>
+    <div class="cards2 rings-row">
+      <div class="card stat ring-card">
+        <div class="label">Protein today</div>
+        <div class="ring-wrap" id="dProtRing"></div>
+        <div class="big" id="dProt">–</div>
+        <div class="small" id="dProtLeft"></div>
+        <div class="bar" hidden><span id="dProtBar"></span></div>
+      </div>
+      <div class="card stat ring-card">
+        <div class="label" id="dKcalLbl">Calories today</div>
+        <div class="ring-wrap" id="dKcalRing"></div>
+        <div class="big" id="dKcal">–</div>
+        <div class="small" id="dKcalLeft"></div>
+        <div class="bar" hidden><span id="dKcalBar"></span></div>
+      </div>
       <div class="card stat"><div class="label">Weight (7-day avg)</div><div class="big" id="dWeight">–</div><div class="small" id="dWeightSub"></div></div>
       <div class="card stat"><div class="label">This week</div><div class="big" id="dWeek">–</div><div class="small" id="dStreak"></div></div>
     </div>
+    <div class="card" id="restCard">
+      <h3>Rest days</h3>
+      <div id="restWarn"></div>
+      <div class="rest-week" id="restWeek"></div>
+      <p class="muted" id="restSummary"></p>
+    </div>
     <div class="card" id="nextUp"></div>
-    <div class="card"><h3>Weight trend</h3><canvas id="cWeight" height="200"></canvas><p class="muted" id="cWeightEmpty"></p></div>
+    <div class="card"><h3>Weight trend</h3><p class="muted">Home and camp-clinic weigh-ins are plotted separately and never mixed into one average.</p><canvas id="cWeight" height="200"></canvas><p class="muted" id="cWeightEmpty"></p></div>
+    <div class="card"><h3>Progression</h3>
+      <div class="prog-grid">
+        <div><h4>Dips</h4><canvas id="cDips" height="160"></canvas><p class="muted" id="cDipsEmpty"></p></div>
+        <div><h4>Pseudo planche</h4><canvas id="cPlanche" height="160"></canvas><p class="muted" id="cPlancheEmpty"></p></div>
+        <div><h4>Handstand hold</h4><canvas id="cHS" height="160"></canvas><p class="muted" id="cHSEmpty"></p></div>
+        <div><h4>EMOM reps</h4><canvas id="cEmom" height="160"></canvas><p class="muted" id="cEmomEmpty"></p></div>
+      </div>
+    </div>
     <div class="card"><h3>Workouts per week</h3><canvas id="cWeeks" height="180"></canvas></div>
     <div class="card"><h3>Exercise progress</h3><select id="exSel"></select><canvas id="cEx" height="200"></canvas><p class="muted" id="cExEmpty"></p></div>
   </section>
@@ -88,8 +114,13 @@
         <label>Date<input type="date" id="fDate" required></label>
         <label>Meal<select id="fMeal"></select></label>
       </div>
+      <p class="muted" style="margin:0">Favourites</p>
       <div class="presets">
         <label class="mult">× <input type="number" id="fMult" value="1" min="0.25" step="0.25" inputmode="decimal"></label>
+        <div id="fFavourites" class="chips"></div>
+      </div>
+      <p class="muted" style="margin:0">More presets</p>
+      <div class="presets">
         <div id="fPresets" class="chips"></div>
       </div>
       <label>Description<input id="fDesc" required placeholder="e.g. chicken, rice and salad"></label>
@@ -111,9 +142,35 @@
         <label>Date<input type="date" id="kDate" required></label>
         <label>kg<input type="number" id="kKg" min="20" max="300" step="0.1" required inputmode="decimal"></label>
       </div>
+      <div class="row">
+        <label>Source<select id="kSource"><option value="home">Home</option><option value="clinic">Camp clinic</option></select></label>
+        <label>Notes<input id="kNotes" placeholder="optional"></label>
+      </div>
       <div class="row"><button class="primary" type="submit">Save weight</button><button type="button" class="ghost" id="kCancel" hidden>Cancel edit</button></div>
-      <p class="muted">Tip: weigh in first thing in the morning, after the bathroom, before eating.</p>
+      <p class="muted">Tip: weigh in first thing in the morning, after the bathroom, before eating. Home and clinic stay as separate trends.</p>
       <div id="kMsg" class="msg"></div>
+    </form>
+    <form id="aForm" class="card grid">
+      <h2 id="aTitle">Log extra activity</h2>
+      <div class="row">
+        <label>Date<input type="date" id="aDate" required></label>
+        <label>Type<input id="aType" required placeholder="e.g. football, long shift" list="aTypes"></label>
+      </div>
+      <datalist id="aTypes">
+        <option value="football">
+        <option value="long shift">
+        <option value="walking">
+        <option value="running">
+        <option value="cycling">
+      </datalist>
+      <div class="row">
+        <label>Minutes<input type="number" id="aMin" min="1" max="2000" required inputmode="numeric"></label>
+        <label>Intensity<select id="aInt"><option value="low">Low</option><option value="mod" selected>Moderate</option><option value="high">High</option></select></label>
+      </div>
+      <label>Override kcal (optional)<input type="number" id="aKcal" min="0" step="1" inputmode="numeric" placeholder="Leave blank to auto-estimate"></label>
+      <p class="muted" id="aEst"></p>
+      <div class="row"><button class="primary" type="submit">Save activity</button><button type="button" class="ghost" id="aCancel" hidden>Cancel edit</button></div>
+      <div id="aMsg" class="msg"></div>
     </form>
   </section>
 
@@ -133,7 +190,7 @@
   <section id="v-history" class="view" hidden>
     <div class="card">
       <div class="chips" id="hFilter">
-        <button class="chip on" data-k="all">All</button><button class="chip" data-k="workouts">Workouts</button><button class="chip" data-k="food">Food</button><button class="chip" data-k="weight">Weight</button>
+        <button class="chip on" data-k="all">All</button><button class="chip" data-k="workouts">Workouts</button><button class="chip" data-k="food">Food</button><button class="chip" data-k="weight">Weight</button><button class="chip" data-k="activities">Activity</button>
       </div>
       <div id="hList"></div>
     </div>
@@ -180,7 +237,7 @@
 </nav>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-<script src="logic.js"></script>
-<script src="app.js"></script>
+<script src="logic.js?v=20261112"></script>
+<script src="app.js?v=20261112"></script>
 </body>
 </html>

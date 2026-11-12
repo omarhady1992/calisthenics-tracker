@@ -42,6 +42,15 @@
         { name: 'Hanging knee raises', type: 'reps', sets: 5, target: 10, top: 10, progress: 'All rounds complete: switch to hanging leg raises.' }
       ]
     },
+    'Day 5 Skills': {
+      durationMin: 30,
+      exercises: [
+        { name: 'High pull-ups', type: 'reps', sets: 5, target: 3, top: 3, progress: 'Go to 5x5, or add a pause at the top.' },
+        { name: 'False-grip hang', type: 'seconds', sets: 3, target: 20, top: 20, progress: 'Go to 3x30s, then try false-grip pull-ups.' },
+        { name: 'Handstand kick-up practice', type: 'seconds', sets: 1, target: 300, top: 300, progress: 'Spend quality minutes on kick-ups; add freestanding attempts when consistent.' },
+        { name: 'Burpee pull-ups', type: 'reps', sets: 3, target: 8, top: 8, progress: 'Go to 3x10, or slow the burpee.' }
+      ]
+    },
     'Other': { durationMin: 30, exercises: [] }
   };
   const DAYS = Object.keys(PLAN);
@@ -55,7 +64,69 @@
   ];
   const MEALS = ['Breakfast', 'Lunch', 'Snack', 'Dinner'];
 
-  const DEFAULT_SETTINGS = { proteinTargetG: 140, kcalTargetMin: 2000, kcalTargetMax: 2200, heightCm: 173 };
+  const DEFAULT_FAVOURITES = [
+    { key: 'breakfast', label: 'Usual breakfast', description: 'Usual breakfast', proteinG: 42, kcal: 495, defaultMeal: 'Breakfast' },
+    { key: 'zero-bar', label: 'Zero bar', description: 'Zero bar', proteinG: 24, kcal: 240, defaultMeal: 'Snack' },
+    { key: 'egg', label: 'Egg', description: '1 egg', proteinG: 6, kcal: 70 },
+    { key: 'cottage-200', label: '200 g cottage cheese', description: '200 g cottage cheese (estimate)', proteinG: 22, kcal: 196, estimate: true }
+  ];
+  const DEFAULT_SETTINGS = { proteinTargetG: 140, kcalTargetMin: 1600, kcalTargetMax: 1700, heightCm: 173, favourites: DEFAULT_FAVOURITES.slice() };
+
+  // MET values (kcal = MET × kg × hours). Intensity keys: low, mod, high.
+  const ACTIVITY_METS = {
+    football: { low: 5, mod: 7, high: 10 },
+    soccer: { low: 5, mod: 7, high: 10 },
+    '5-a-side': { low: 5, mod: 7, high: 10 },
+    'long shift': { low: 1.8, mod: 2.5, high: 3.3 },
+    shift: { low: 1.8, mod: 2.5, high: 3.3 },
+    work: { low: 1.8, mod: 2.5, high: 3.3 },
+    walking: { low: 2.8, mod: 3.5, high: 5 },
+    running: { low: 7, mod: 9.8, high: 12 },
+    cycling: { low: 4, mod: 6.8, high: 10 },
+    swimming: { low: 5, mod: 7, high: 10 },
+    default: { low: 3, mod: 4.5, high: 7 }
+  };
+
+  const EXERCISE_ALIASES = {
+    'chair dips': 'Chair dips',
+    dips: 'Chair dips',
+    'pseudo planche': 'Pseudo planche push-ups',
+    'pseudo planche push-ups': 'Pseudo planche push-ups',
+    'pseudo planche push ups': 'Pseudo planche push-ups',
+    'handstand': 'Chest-to-wall handstand hold',
+    'handstand hold': 'Chest-to-wall handstand hold',
+    'handstand holds': 'Chest-to-wall handstand hold',
+    'chest-to-wall handstand hold': 'Chest-to-wall handstand hold',
+    'chest to wall handstand hold': 'Chest-to-wall handstand hold',
+    'explosive pull-ups': 'Explosive pull-ups',
+    'explosive pull ups': 'Explosive pull-ups',
+    'explosive c2b pull-ups': 'Explosive chest-to-bar pull-ups',
+    'explosive chest-to-bar pull-ups': 'Explosive chest-to-bar pull-ups',
+    'decline push-ups': 'Decline push-ups',
+    'decline push ups': 'Decline push-ups',
+    'decline finisher': 'Decline push-ups (finisher)',
+    'jump squats': 'Jump squats',
+    'hanging knee raises': 'Hanging knee raises',
+    'push-ups': 'Push-ups',
+    'push ups': 'Push-ups',
+    'pike push-ups': 'Feet-elevated pike push-ups',
+    'pike': 'Feet-elevated pike push-ups',
+    'hollow hold': 'Hollow body hold',
+    'hollow body hold': 'Hollow body hold',
+    'archer pull-ups': 'Archer pull-ups',
+    'archer negatives': 'Archer pull-ups',
+    'chin-ups': 'Chin-ups',
+    'high pull-ups': 'High pull-ups',
+    'false-grip hang': 'False-grip hang',
+    'handstand kick-up practice': 'Handstand kick-up practice',
+    'burpee pull-ups': 'Burpee pull-ups'
+  };
+  const FEATURED_PROGRESS = [
+    { key: 'dips', label: 'Chair dips', names: ['Chair dips'], unit: 'reps' },
+    { key: 'planche', label: 'Pseudo planche', names: ['Pseudo planche push-ups'], unit: 'reps' },
+    { key: 'handstand', label: 'Handstand hold', names: ['Chest-to-wall handstand hold'], unit: 's' },
+    { key: 'emom', label: 'EMOM reps', names: ['Explosive pull-ups', 'Push-ups', 'Decline push-ups', 'Jump squats', 'Hanging knee raises'], unit: 'reps', emom: true }
+  ];
 
   function presetDescription(p, mult) {
     const m = Number(mult) || 1;
@@ -70,7 +141,14 @@
 
   // ---------- Dates (all YYYY-MM-DD strings, computed in UTC to avoid DST issues) ----------
   function pad(n) { return String(n).padStart(2, '0'); }
-  function todayLocal(d) { d = d || new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function todayLocal(d) {
+    d = d || new Date();
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+    } catch (e) {
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    }
+  }
   function parse(s) { return new Date(s + 'T00:00:00Z'); }
   function fmt(d) { return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); }
   function addDays(s, n) { const d = parse(s); d.setUTCDate(d.getUTCDate() + n); return fmt(d); }
@@ -80,14 +158,21 @@
   function round1(x) { return Math.round(x * 10) / 10; }
 
   // ---------- Data validation / normalisation ----------
-  function emptyData() { return { workouts: [], food: [], weight: [], settings: Object.assign({}, DEFAULT_SETTINGS) }; }
+  function emptyData() {
+    return { workouts: [], food: [], weight: [], activities: [], settings: Object.assign({}, DEFAULT_SETTINGS, { favourites: DEFAULT_FAVOURITES.map(f => Object.assign({}, f)) }) };
+  }
   function normalize(d) {
     if (!d || typeof d !== 'object') throw new Error('Data is not an object');
+    const settings = Object.assign({}, DEFAULT_SETTINGS, d.settings || {});
+    if (!Array.isArray(settings.favourites) || !settings.favourites.length) {
+      settings.favourites = DEFAULT_FAVOURITES.map(f => Object.assign({}, f));
+    }
     const out = {
       workouts: Array.isArray(d.workouts) ? d.workouts : [],
       food: Array.isArray(d.food) ? d.food : [],
       weight: Array.isArray(d.weight) ? d.weight : [],
-      settings: Object.assign({}, DEFAULT_SETTINGS, d.settings || {})
+      activities: Array.isArray(d.activities) ? d.activities : [],
+      settings: settings
     };
     return out;
   }
@@ -103,12 +188,17 @@
     d.weight.forEach((w, i) => {
       if (!isDate(w.date)) errs.push('weight[' + i + '].date invalid');
       if (typeof w.kg !== 'number' || !(w.kg > 0)) errs.push('weight[' + i + '].kg invalid');
+      if (w.source != null && w.source !== 'home' && w.source !== 'clinic') errs.push('weight[' + i + '].source invalid');
+    });
+    (d.activities || []).forEach((a, i) => {
+      if (!isDate(a.date)) errs.push('activities[' + i + '].date invalid');
     });
     return errs;
   }
   function sortData(d) {
     const by = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
     d.workouts.sort(by); d.food.sort(by); d.weight.sort(by);
+    if (Array.isArray(d.activities)) d.activities.sort(by);
     return d;
   }
   function sameEntry(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
@@ -123,13 +213,37 @@
     };
   }
 
-  function weightSeries(data) {
-    const w = data.weight.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+  function weightSource(e) {
+    if (!e) return 'home';
+    if (e.source === 'clinic' || e.source === 'home') return e.source;
+    const n = String(e.notes || '').toLowerCase();
+    if (/(camp\s*-?\s*clinic|clinic weigh|weigh-?in at (the )?clinic|\bclinic\b)/.test(n) && !/home/.test(n)) return 'clinic';
+    return 'home';
+  }
+  function seriesAvg7(entries) {
+    const w = entries.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
     return w.map(e => {
       const from = addDays(e.date, -6);
       const win = w.filter(x => inRange(x.date, from, e.date));
-      return { date: e.date, kg: e.kg, avg7: round1(win.reduce((s, x) => s + x.kg, 0) / win.length) };
+      return { date: e.date, kg: e.kg, avg7: round1(win.reduce((s, x) => s + x.kg, 0) / win.length), source: weightSource(e) };
     });
+  }
+  // Backward compatible: all entries, but 7-day avg never mixes home with clinic.
+  function weightSeries(data, source) {
+    let w = (data.weight || []).slice();
+    if (source) w = w.filter(e => weightSource(e) === source);
+    if (!source) {
+      const home = seriesAvg7(w.filter(e => weightSource(e) === 'home'));
+      const clinic = seriesAvg7(w.filter(e => weightSource(e) === 'clinic'));
+      return home.concat(clinic).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.source < b.source ? -1 : 1));
+    }
+    return seriesAvg7(w);
+  }
+  function weightSeriesBySource(data) {
+    return {
+      home: weightSeries(data, 'home'),
+      clinic: weightSeries(data, 'clinic')
+    };
   }
 
   function workoutsPerWeek(data, endDate, weeks) {
@@ -151,16 +265,81 @@
   }
   function setUnit(sets) { return (sets || []).some(s => typeof s.seconds === 'number' && s.reps == null) ? 's' : 'reps'; }
 
+  function canonicalExercise(name) {
+    if (!name) return '';
+    const k = String(name).trim().toLowerCase().replace(/\s+/g, ' ');
+    return EXERCISE_ALIASES[k] || String(name).trim();
+  }
+
+  function structuredSets(w) {
+    const out = [];
+    (w.exercises || []).forEach(e => {
+      if (!e || !e.name) return;
+      const sets = (e.sets || []).map(s => ({ reps: s.reps, seconds: s.seconds, weight_kg: s.weight_kg }));
+      if (sets.length) out.push({ name: canonicalExercise(e.name), sets: sets });
+    });
+    (w.sets || []).forEach(s => {
+      if (!s) return;
+      const name = canonicalExercise(s.exercise || s.name);
+      if (!name) return;
+      const sets = expandStructuredSet(s);
+      if (sets.length) out.push({ name, sets });
+    });
+    return mergeNamedSets(out);
+  }
+
+  function expandStructuredSet(s) {
+    const nSets = typeof s.sets === 'number' && s.sets > 0 ? s.sets : null;
+    const toArr = (v) => Array.isArray(v) ? v : (v != null && v !== '' && isFinite(Number(v)) ? [Number(v)] : []);
+    const reps = toArr(s.reps), secs = toArr(s.seconds);
+    const vals = secs.length ? secs : reps;
+    const unit = secs.length ? 'seconds' : 'reps';
+    if (!vals.length) return [];
+    const times = nSets && vals.length === 1 ? nSets : vals.length;
+    const out = [];
+    for (let i = 0; i < times; i++) {
+      const v = vals.length === 1 ? vals[0] : vals[i];
+      if (v == null || !isFinite(Number(v))) continue;
+      const row = { reps: null, seconds: null };
+      row[unit] = Number(v);
+      if (s.weight_kg != null && isFinite(Number(s.weight_kg))) row.weight_kg = Number(s.weight_kg);
+      out.push(row);
+    }
+    return out;
+  }
+
+  function mergeNamedSets(list) {
+    const by = {};
+    list.forEach(e => {
+      const cur = by[e.name] || { name: e.name, sets: [] };
+      cur.sets = cur.sets.concat(e.sets);
+      by[e.name] = cur;
+    });
+    return Object.values(by);
+  }
+
+  function workoutExercises(w, opts) {
+    opts = opts || {};
+    const fromStruct = structuredSets(w);
+    if (fromStruct.length) return fromStruct;
+    if (opts.parseNotes !== false) {
+      const parsed = parseWorkoutNotes(w.notes || '');
+      if (parsed.exercises.length) return parsed.exercises;
+    }
+    return [];
+  }
+
   function exerciseNames(data) {
     const set = new Set();
-    data.workouts.forEach(w => (w.exercises || []).forEach(e => e.name && set.add(e.name)));
+    (data.workouts || []).forEach(w => workoutExercises(w).forEach(e => e.name && set.add(e.name)));
     return Array.from(set).sort();
   }
 
   function exerciseProgress(data, name) {
+    const want = canonicalExercise(name);
     const byDate = {};
-    data.workouts.forEach(w => (w.exercises || []).forEach(e => {
-      if (e.name !== name) return;
+    (data.workouts || []).forEach(w => workoutExercises(w).forEach(e => {
+      if (canonicalExercise(e.name) !== want) return;
       const vals = (e.sets || []).map(setValue);
       if (!vals.length) return;
       const cur = byDate[w.date] || { date: w.date, best: 0, total: 0, unit: setUnit(e.sets) };
@@ -169,6 +348,263 @@
       byDate[w.date] = cur;
     }));
     return Object.values(byDate).sort((a, b) => (a.date < b.date ? -1 : 1));
+  }
+
+  function featuredProgress(data) {
+    return FEATURED_PROGRESS.map(spec => {
+      if (spec.emom) {
+        const byDate = {};
+        (data.workouts || []).forEach(w => {
+          if (w.day && w.day !== 'Day 4 EMOM') return;
+          const exs = workoutExercises(w).filter(e => spec.names.indexOf(canonicalExercise(e.name)) >= 0);
+          if (!exs.length) return;
+          // If it's not marked EMOM but has those lifts, still count when day is EMOM only (already filtered)
+          const total = exs.reduce((s, e) => s + (e.sets || []).reduce((a, b) => a + setValue(b), 0), 0);
+          const parts = {};
+          exs.forEach(e => { parts[canonicalExercise(e.name)] = (e.sets || []).reduce((a, b) => a + setValue(b), 0); });
+          byDate[w.date] = { date: w.date, best: total, total: total, unit: 'reps', parts };
+        });
+        return Object.assign({}, spec, { points: Object.values(byDate).sort((a, b) => (a.date < b.date ? -1 : 1)) });
+      }
+      let points = [];
+      spec.names.forEach(n => { points = points.concat(exerciseProgress(data, n)); });
+      const by = {};
+      points.forEach(p => {
+        const cur = by[p.date] || { date: p.date, best: 0, total: 0, unit: p.unit };
+        cur.best = Math.max(cur.best, p.best);
+        cur.total += p.total;
+        by[p.date] = cur;
+      });
+      return Object.assign({}, spec, { points: Object.values(by).sort((a, b) => (a.date < b.date ? -1 : 1)) });
+    });
+  }
+
+  function parseWorkoutNotes(notes) {
+    const text = String(notes || '').replace(/\s+/g, ' ').trim();
+    if (!text) return { exercises: [], unparsed: false, reason: '', raw: text };
+    const found = [];
+    const consumed = [];
+    const aliasKeys = Object.keys(EXERCISE_ALIASES).sort((a, b) => b.length - a.length);
+    const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const overlaps = (a, b) => a.start < b.end && b.start < a.end;
+    const take = (start, end) => {
+      const span = { start, end };
+      if (consumed.some(c => overlaps(c, span))) return false;
+      consumed.push(span);
+      return true;
+    };
+    function add(name, sets) {
+      if (!name || !sets.length) return;
+      found.push({ name: canonicalExercise(name), sets });
+    }
+    function nums(str) {
+      return String(str).split('/').map(x => Number(String(x).trim())).filter(v => isFinite(v) && v > 0);
+    }
+    const roundsM = text.match(/(\d+)\s*rounds?/i);
+    const roundsN = roundsM ? Number(roundsM[1]) : null;
+
+    aliasKeys.forEach(key => {
+      const re = new RegExp('\\b' + escRe(key) + 's?\\s+((?:\\d+(?:\\.\\d+)?)(?:\\s*/\\s*\\d+(?:\\.\\d+)?){1,})(\\s*s\\b)?', 'ig');
+      let m;
+      while ((m = re.exec(text))) {
+        const vals = nums(m[1]);
+        if (vals.length < 2) continue;
+        if (!take(m.index, m.index + m[0].length)) continue;
+        const isSec = !!m[2] || /hold/.test(key) || (key.indexOf('handstand') >= 0 && /s\b/i.test(m[0]));
+        add(key, vals.map(v => isSec ? { reps: null, seconds: v } : { reps: v, seconds: null }));
+      }
+    });
+
+    aliasKeys.forEach(key => {
+      const re = new RegExp('\\b' + escRe(key) + 's?\\s+(\\d+)\\s*[x×]\\s*(\\d+)(\\s*s\\b)?', 'ig');
+      let m;
+      while ((m = re.exec(text))) {
+        const a = Number(m[1]), b = Number(m[2]);
+        if (!a || !b) continue;
+        if (!take(m.index, m.index + m[0].length)) continue;
+        const isSec = !!m[3] || /hold/.test(key);
+        let setsN = a, val = b;
+        if (roundsN && roundsN === b && !isSec) { setsN = b; val = a; }
+        const sets = [];
+        for (let i = 0; i < setsN; i++) sets.push(isSec ? { reps: null, seconds: val } : { reps: val, seconds: null });
+        add(key, sets);
+      }
+    });
+
+    aliasKeys.forEach(key => {
+      const re = new RegExp('\\b' + escRe(key) + 's?\\s+(\\d+(?:\\s*,\\s*\\d+)+)(?!\\s*kcal)', 'ig');
+      let m;
+      while ((m = re.exec(text))) {
+        const vals = String(m[1]).split(',').map(x => Number(x.trim())).filter(v => isFinite(v) && v > 0);
+        if (vals.length < 2) continue;
+        if (!take(m.index, m.index + m[0].length)) continue;
+        add(key, vals.map(v => ({ reps: v, seconds: null })));
+      }
+    });
+
+    // Single-value finishers only: "decline finisher 40"
+    aliasKeys.forEach(key => {
+      if (key.indexOf('finisher') < 0) return;
+      const re = new RegExp('\\b' + escRe(key) + 's?\\s+(\\d+)\\b', 'ig');
+      let m;
+      while ((m = re.exec(text))) {
+        const v = Number(m[1]);
+        if (!v) continue;
+        if (!take(m.index, m.index + m[0].length)) continue;
+        add(key, [{ reps: v, seconds: null }]);
+      }
+    });
+
+    const exercises = mergeNamedSets(found);
+    const vague = /all sets (done )?((at|to) )?(prescribed|target|planned)|done as prescribed|all as planned|finished all|prescribed numbers/i.test(text);
+    const looksLikeSession = /set|rep|hold|prescribed|target|round|emom|done as|all as planned|progression/i.test(text);
+    const isUnparsed = exercises.length === 0 && looksLikeSession;
+    return { exercises, unparsed: isUnparsed, reason: isUnparsed ? (vague ? 'stated as prescribed/to target, no numbers' : 'no parseable set numbers') : '', raw: text };
+  }
+
+  function unparsedWorkouts(data) {
+    const out = [];
+    (data.workouts || []).forEach(w => {
+      if (structuredSets(w).length) return;
+      if (w.day === 'Other') return;
+      const p = parseWorkoutNotes(w.notes || '');
+      if ((w.notes || '').trim() && !p.exercises.length) {
+        out.push({ date: w.date, day: w.day, notes: w.notes, reason: p.reason || 'no parseable set numbers' });
+      }
+    });
+    return out;
+  }
+
+  function latestWeightKg(data, onOrBefore) {
+    const w = (data.weight || []).filter(x => !onOrBefore || x.date <= onOrBefore).sort((a, b) => (a.date < b.date ? -1 : 1));
+    return w.length ? w[w.length - 1].kg : null;
+  }
+
+  function activityMet(type, intensity) {
+    const t = String(type || '').toLowerCase();
+    let mets = ACTIVITY_METS.default;
+    Object.keys(ACTIVITY_METS).forEach(k => {
+      if (k !== 'default' && t.indexOf(k) >= 0) mets = ACTIVITY_METS[k];
+    });
+    const i = (intensity === 'low' || intensity === 'high') ? intensity : 'mod';
+    return mets[i];
+  }
+
+  function estimateActivityKcal(activity, data) {
+    if (activity.est_kcal != null && isFinite(Number(activity.est_kcal))) return Math.round(Number(activity.est_kcal));
+    const kg = latestWeightKg(data, activity.date) || 75;
+    const minutes = Number(activity.minutes) || 0;
+    const met = activityMet(activity.type, activity.intensity);
+    return Math.round(met * kg * (minutes / 60));
+  }
+
+  function dayActivityBurn(data, date) {
+    const items = (data.activities || []).filter(a => a.date === date).map(a => {
+      const kcal = estimateActivityKcal(a, data);
+      return Object.assign({}, a, { kcal });
+    });
+    return { items, kcal: items.reduce((s, a) => s + a.kcal, 0) };
+  }
+
+  function nutritionRings(data, date) {
+    const s = data.settings || DEFAULT_SETTINGS;
+    const t = dayTotals(data, date);
+    const burn = dayActivityBurn(data, date);
+    const pLeft = round1(s.proteinTargetG - t.proteinG);
+    const toMin = s.kcalTargetMin - t.kcal;
+    const overMax = t.kcal - s.kcalTargetMax;
+    let kcalStatus, kcalLeftLabel;
+    if (t.kcal < s.kcalTargetMin) {
+      kcalStatus = 'under';
+      kcalLeftLabel = toMin + ' kcal left to min';
+    } else if (t.kcal <= s.kcalTargetMax) {
+      kcalStatus = 'in-range';
+      kcalLeftLabel = 'In range (' + (s.kcalTargetMax - t.kcal) + ' kcal to max)';
+    } else {
+      kcalStatus = 'over';
+      kcalLeftLabel = overMax + ' kcal over max';
+    }
+    return {
+      proteinG: t.proteinG,
+      proteinTarget: s.proteinTargetG,
+      proteinLeft: pLeft,
+      proteinHit: t.proteinG >= s.proteinTargetG,
+      kcal: t.kcal,
+      kcalMin: s.kcalTargetMin,
+      kcalMax: s.kcalTargetMax,
+      kcalStatus,
+      kcalLeftLabel,
+      burnKcal: burn.kcal,
+      burnItems: burn.items,
+      netKcal: t.kcal - burn.kcal
+    };
+  }
+
+  function isTrainingDay(data, date) {
+    return (data.workouts || []).some(w => w.date === date && /^Day\s\d/.test(w.day || ''));
+  }
+
+  function restTracker(data, today) {
+    today = today || todayLocal();
+    const ws = weekStart(today), we = addDays(ws, 6);
+    const days = [];
+    let restTaken = 0, trainTaken = 0;
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(ws, i);
+      const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][i];
+      let status;
+      if (d > today) status = 'future';
+      else if (isTrainingDay(data, d)) { status = 'train'; trainTaken++; }
+      else { status = 'rest'; restTaken++; }
+      days.push({ date: d, dow, status, isToday: d === today });
+    }
+    // streaks ending at today (today counts as rest if no training logged yet)
+    let trainStreak = 0, restStreak = 0;
+    if (isTrainingDay(data, today)) {
+      let d = today;
+      while (isTrainingDay(data, d) && trainStreak < 400) { trainStreak++; d = addDays(d, -1); }
+    } else {
+      let d = today;
+      while (!isTrainingDay(data, d) && restStreak < 400) { restStreak++; d = addDays(d, -1); }
+    }
+    // If today is a training day, rest streak is 0. Train-before-today for "about to log".
+    let trainEndingYesterday = 0;
+    let d = addDays(today, -1);
+    while (isTrainingDay(data, d) && trainEndingYesterday < 400) { trainEndingYesterday++; d = addDays(d, -1); }
+
+    const warnings = [];
+    if (!isTrainingDay(data, today) && trainEndingYesterday >= 2) {
+      warnings.push({ type: 'train', text: 'You have trained ' + trainEndingYesterday + ' days in a row. A session today would be a 3rd training day without a rest.' });
+    } else if (trainStreak >= 3) {
+      warnings.push({ type: 'train', text: 'You have trained ' + trainStreak + ' days in a row. Take a rest day soon.' });
+    } else if (trainStreak === 2) {
+      warnings.push({ type: 'train', text: 'Two training days in a row — rest tomorrow if you can.' });
+    }
+    if (restStreak > 2) {
+      warnings.push({ type: 'rest', text: 'Rest has gone over 2 days in a row (' + restStreak + ' days). Train today if you can.' });
+    }
+    return {
+      weekStart: ws, weekEnd: we, today, days,
+      restTaken, trainTaken, restTarget: 2,
+      trainStreak, restStreak, warnings
+    };
+  }
+
+  function applyFavourite(fav, mult) {
+    const m = Number(mult) || 1;
+    const desc = fav.description || fav.label || fav.key;
+    return {
+      description: m === 1 ? desc : (m + ' × ' + desc),
+      proteinG: round1((Number(fav.proteinG) || 0) * m),
+      kcal: Math.round((Number(fav.kcal) || 0) * m),
+      meal: fav.defaultMeal || null
+    };
+  }
+
+  function findFavourite(settings, name) {
+    const list = (settings && settings.favourites && settings.favourites.length) ? settings.favourites : DEFAULT_FAVOURITES;
+    const q = String(name || '').trim().toLowerCase();
+    return list.find(f => (f.key && f.key.toLowerCase() === q) || (f.label && f.label.toLowerCase() === q) || (f.description && f.description.toLowerCase() === q)) || null;
   }
 
   // Consecutive completed weeks with >= 4 sessions. The current week counts once it hits 4; otherwise it doesn't break the streak.
@@ -199,7 +635,7 @@
   // ---------- Weekly report ----------
   function volumeByExercise(workouts) {
     const v = {};
-    workouts.forEach(w => (w.exercises || []).forEach(e => {
+    workouts.forEach(w => workoutExercises(w).forEach(e => {
       if (!e.name) return;
       const cur = v[e.name] || { reps: 0, seconds: 0 };
       (e.sets || []).forEach(s => {
@@ -265,7 +701,7 @@
     // Progression: latest session of each plan exercise this week, all sets at/above top of range
     const seen = {};
     for (let i = wk.length - 1; i >= 0; i--) {
-      (wk[i].exercises || []).forEach(e => {
+      workoutExercises(wk[i]).forEach(e => {
         if (seen[e.name]) return; seen[e.name] = true;
         const pe = planExercise(e.name); if (!pe || !e.sets || !e.sets.length) return;
         const vals = e.sets.map(setValue);
@@ -383,11 +819,13 @@
   };
 
   const L = {
-    PLAN, DAYS, PLANNED_PER_WEEK, FOOD_PRESETS, MEALS, DEFAULT_SETTINGS,
-    applyPreset, todayLocal, addDays, weekStart, isDate, round1,
+    PLAN, DAYS, PLANNED_PER_WEEK, FOOD_PRESETS, MEALS, DEFAULT_SETTINGS, DEFAULT_FAVOURITES, ACTIVITY_METS, FEATURED_PROGRESS,
+    applyPreset, applyFavourite, findFavourite, todayLocal, addDays, weekStart, isDate, round1,
     emptyData, normalize, validate, sortData, sameEntry,
-    dayTotals, weightSeries, workoutsPerWeek, exerciseNames, exerciseProgress, setValue, setUnit,
+    dayTotals, weightSeries, weightSeriesBySource, weightSource, workoutsPerWeek, exerciseNames, exerciseProgress, featuredProgress, setValue, setUnit,
     weekStreak, logStreak, proteinStreak, weeklyReport, volumeByExercise,
+    parseWorkoutNotes, unparsedWorkouts, workoutExercises, canonicalExercise, structuredSets,
+    estimateActivityKcal, dayActivityBurn, nutritionRings, restTracker, isTrainingDay, latestWeightKg, activityMet,
     b64encode, b64decode, GitHubStore
   };
   if (typeof module === 'object' && module.exports) module.exports = L; else root.FitLogic = L;
