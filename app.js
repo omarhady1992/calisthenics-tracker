@@ -533,6 +533,7 @@
 
   // ---------- boot ----------
   $('wDate').value = $('fDate').value = $('kDate').value = L.todayLocal();
+  if (window.Emom && $('emomTimer')) window.Emom.bind($('emomTimer'));
   resetWorkout(); resetFood(); resetWeight(); resetActivity();
   cfg = loadCfg();
   if (cfg && cfg.token) {

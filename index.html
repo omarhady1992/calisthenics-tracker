@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#111827">
 <meta name="robots" content="noindex">
 <title>Calisthenics Tracker</title>
-<link rel="stylesheet" href="style.css?v=20261112">
+<link rel="stylesheet" href="style.css?v=20261129">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💪</text></svg>">
 </head>
 <body>
@@ -87,6 +87,22 @@
 
   <!-- Workout -->
   <section id="v-workout" class="view" hidden>
+    <div class="card emom-card" id="emomTimer">
+      <h2>EMOM timer</h2>
+      <p class="muted">One exercise per minute. Rest is whatever is left of the minute. Default is 7 rounds (28 min) to match Level 2.</p>
+      <label class="emom-rounds">Rounds<input type="number" id="emomRounds" min="1" max="20" value="7" inputmode="numeric"></label>
+      <div class="emom-status" id="emomStatus">Get ready</div>
+      <div class="emom-clock" id="emomClock">3</div>
+      <div class="emom-exercise" id="emomExercise">First up: Explosive pull-ups</div>
+      <div class="bar emom-bar"><span id="emomBar"></span></div>
+      <p class="muted" id="emomMeta">3-2-1, then the first minute starts</p>
+      <div class="row emom-actions">
+        <button type="button" class="primary" id="emomStart">Start</button>
+        <button type="button" class="ghost" id="emomReset">Reset</button>
+        <button type="button" class="ghost chip on" id="emomSound" aria-pressed="true">Beeps on</button>
+      </div>
+      <p class="muted">Keep the screen on and the ringer up. iPhone silent mode can mute the beeps.</p>
+    </div>
     <form id="wForm" class="card grid">
       <h2 id="wTitle">Log workout</h2>
       <div class="row">
@@ -237,7 +253,8 @@
 </nav>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-<script src="logic.js?v=20261112"></script>
-<script src="app.js?v=20261112"></script>
+<script src="logic.js?v=20261129"></script>
+<script src="emom.js?v=20261129"></script>
+<script src="app.js?v=20261129"></script>
 </body>
 </html>

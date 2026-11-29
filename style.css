@@ -73,3 +73,18 @@ h4{font-size:13px}
 @media (min-width:700px){
   .prog-grid{grid-template-columns:1fr 1fr}
 }
+
+/* EMOM timer */
+.emom-rounds{max-width:120px}
+.emom-status{font-size:13px;color:var(--mut);text-align:center;margin:8px 0 2px}
+.emom-clock{font-size:64px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums;text-align:center}
+.emom-clock.warn{color:var(--warn)}
+.emom-clock.urgent{color:var(--bad)}
+.emom-exercise{font-size:18px;font-weight:600;text-align:center;margin:8px 0 6px}
+.emom-bar{height:8px;margin:0 0 8px}
+.emom-bar span{background:var(--acc2)}
+.emom-card.running .emom-bar span{background:var(--acc)}
+.emom-card.done .emom-clock{color:var(--acc)}
+.emom-actions{align-items:center;margin:8px 0}
+.emom-actions .chip{flex:none}
+#emomSound.on{background:var(--acc2);border-color:var(--acc2);color:var(--ink)}
