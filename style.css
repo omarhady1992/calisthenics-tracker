@@ -88,3 +88,8 @@ h4{font-size:13px}
 .emom-actions{align-items:center;margin:8px 0}
 .emom-actions .chip{flex:none}
 #emomSound.on{background:var(--acc2);border-color:var(--acc2);color:var(--ink)}
+
+.timer-modes{margin:8px 0 10px}
+.timer-pane{margin-top:4px}
+#tmLogNote{color:var(--acc);min-height:1em}
+#goMidday{width:100%}

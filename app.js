@@ -94,6 +94,43 @@
   }
   $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(b.dataset.v); });
 
+  function prefillTimedSet(name, seconds) {
+    const wrap = $('wExercises');
+    if (!wrap || !name || !seconds) return { ok: false, reason: 'no-form' };
+    const match = window.TimerEngine && window.TimerEngine.namesMatch
+      ? (a, b) => window.TimerEngine.namesMatch(a, b)
+      : (a, b) => (a || '').toLowerCase() === (b || '').toLowerCase();
+    const blocks = [...wrap.querySelectorAll('.ex')];
+    const block = blocks.find(div => match((div.querySelector('.ex-name') || {}).value, name));
+    if (!block) return { ok: false, reason: 'no-match', name };
+    const type = block.querySelector('.ex-type');
+    if (type && type.value !== 'seconds') type.value = 'seconds';
+    let inputs = [...block.querySelectorAll('.set input')];
+    let input = inputs.find(i => i.value === '');
+    if (!input) {
+      const add = block.querySelector('.add-set');
+      if (add) {
+        add.click();
+        inputs = [...block.querySelectorAll('.set input')];
+        input = inputs[inputs.length - 1];
+      }
+    }
+    if (!input || input.value !== '') return { ok: false, reason: 'no-slot', name };
+    input.value = String(seconds);
+    const setNo = inputs.indexOf(input) + 1;
+    return { ok: true, name: (block.querySelector('.ex-name') || {}).value || name, seconds, set: setNo };
+  }
+  document.addEventListener('tracker:prefill-set', e => {
+    const d = e.detail || {};
+    const result = prefillTimedSet(d.name, d.seconds);
+    try { document.dispatchEvent(new CustomEvent('tracker:prefill-result', { detail: result })); } catch (err) { /* */ }
+  });
+  if ($('goMidday')) $('goMidday').addEventListener('click', () => {
+    show('workout');
+    if (window.Timers && window.Timers.setMode) window.Timers.setMode('midday');
+    else if (window._timers && window._timers.setMode) window._timers.setMode('midday');
+  });
+
   // ---------- workout form ----------
   const daySel = $('wDay');
   L.DAYS.forEach(d => daySel.add(new Option(d === 'Day 4 EMOM' ? 'Day 4 EMOM (20 min)' : d, d)));
@@ -534,6 +571,7 @@
   // ---------- boot ----------
   $('wDate').value = $('fDate').value = $('kDate').value = L.todayLocal();
   if (window.Emom && $('emomTimer')) window.Emom.bind($('emomTimer'));
+  if (window.Timers && $('timersCard')) window._timers = window.Timers.bind($('timersCard'));
   resetWorkout(); resetFood(); resetWeight(); resetActivity();
   cfg = loadCfg();
   if (cfg && cfg.token) {

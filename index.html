@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#111827">
 <meta name="robots" content="noindex">
 <title>Calisthenics Tracker</title>
-<link rel="stylesheet" href="style.css?v=20261129">
+<link rel="stylesheet" href="style.css?v=20261129b">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💪</text></svg>">
 </head>
 <body>
@@ -70,6 +70,7 @@
       <div id="restWarn"></div>
       <div class="rest-week" id="restWeek"></div>
       <p class="muted" id="restSummary"></p>
+      <button type="button" class="ghost" id="goMidday" style="margin-top:8px">Start midday posture + core</button>
     </div>
     <div class="card" id="nextUp"></div>
     <div class="card"><h3>Weight trend</h3><p class="muted">Home and camp-clinic weigh-ins are plotted separately and never mixed into one average.</p><canvas id="cWeight" height="200"></canvas><p class="muted" id="cWeightEmpty"></p></div>
@@ -87,19 +88,86 @@
 
   <!-- Workout -->
   <section id="v-workout" class="view" hidden>
-    <div class="card emom-card" id="emomTimer">
-      <h2>EMOM timer</h2>
-      <p class="muted">One exercise per minute. Rest is whatever is left of the minute. Default is 7 rounds (28 min) to match Level 2.</p>
-      <label class="emom-rounds">Rounds<input type="number" id="emomRounds" min="1" max="20" value="7" inputmode="numeric"></label>
-      <div class="emom-status" id="emomStatus">Get ready</div>
-      <div class="emom-clock" id="emomClock">3</div>
-      <div class="emom-exercise" id="emomExercise">First up: Explosive pull-ups</div>
-      <div class="bar emom-bar"><span id="emomBar"></span></div>
-      <p class="muted" id="emomMeta">3-2-1, then the first minute starts</p>
-      <div class="row emom-actions">
-        <button type="button" class="primary" id="emomStart">Start</button>
-        <button type="button" class="ghost" id="emomReset">Reset</button>
-        <button type="button" class="ghost chip on" id="emomSound" aria-pressed="true">Beeps on</button>
+    <div class="card emom-card" id="timersCard">
+      <h2>Timers</h2>
+      <div class="chips timer-modes" id="timerModes">
+        <button type="button" class="chip on" data-mode="emom">EMOM</button>
+        <button type="button" class="chip" data-mode="hold">Hold</button>
+        <button type="button" class="chip" data-mode="rest">Rest</button>
+        <button type="button" class="chip" data-mode="practice">Practice</button>
+        <button type="button" class="chip" data-mode="midday">Midday</button>
+      </div>
+      <div id="emomTimer" class="timer-pane">
+        <p class="muted">One exercise per minute. Rest is whatever is left of the minute. Default is 7 rounds (28 min) to match Level 2.</p>
+        <label class="emom-rounds">Rounds<input type="number" id="emomRounds" min="1" max="20" value="7" inputmode="numeric"></label>
+        <div class="emom-status" id="emomStatus">Get ready</div>
+        <div class="emom-clock" id="emomClock">3</div>
+        <div class="emom-exercise" id="emomExercise">First up: Explosive pull-ups</div>
+        <div class="bar emom-bar"><span id="emomBar"></span></div>
+        <p class="muted" id="emomMeta">3-2-1, then the first minute starts</p>
+        <div class="row emom-actions">
+          <button type="button" class="primary" id="emomStart">Start</button>
+          <button type="button" class="ghost" id="emomReset">Reset</button>
+          <button type="button" class="ghost chip on" id="emomSound" aria-pressed="true">Beeps on</button>
+        </div>
+      </div>
+      <div id="tmOther" class="timer-pane" hidden>
+        <div id="tmHoldControls">
+          <p class="muted">Timed holds with a rest between sets. Side plank switches sides automatically.</p>
+          <div class="chips tm-presets" id="tmHoldPresets">
+            <button type="button" class="chip on" data-id="hs">Handstand 50s</button>
+            <button type="button" class="chip" data-id="hollow">Hollow 40s</button>
+            <button type="button" class="chip" data-id="false">False-grip 30s</button>
+            <button type="button" class="chip" data-id="plank">Plank 45s</button>
+            <button type="button" class="chip" data-id="side">Side plank 30s</button>
+            <button type="button" class="chip" data-id="chest">Chest stretch 30s</button>
+            <button type="button" class="chip" data-id="custom">Custom</button>
+          </div>
+          <div class="row">
+            <label>Seconds<input type="number" id="tmHoldSec" min="1" max="3600" value="50" inputmode="numeric"></label>
+            <label>Sets<input type="number" id="tmHoldSets" min="1" max="20" value="3" inputmode="numeric"></label>
+            <label>Rest (s)<input type="number" id="tmHoldRest" min="0" max="600" value="60" inputmode="numeric"></label>
+          </div>
+          <div id="tmHoldCustom" hidden>
+            <label>Name<input id="tmHoldName" placeholder="Custom hold"></label>
+          </div>
+        </div>
+        <div id="tmRestControls" hidden>
+          <p class="muted">Rest between sets. 45–75 s is the usual range; 90 s if you need it.</p>
+          <div class="chips tm-rest-presets" id="tmRestPresets">
+            <button type="button" class="chip" data-sec="45">45s</button>
+            <button type="button" class="chip on" data-sec="60">60s</button>
+            <button type="button" class="chip" data-sec="75">75s</button>
+            <button type="button" class="chip" data-sec="90">90s</button>
+          </div>
+          <label class="emom-rounds">Seconds<input type="number" id="tmRestSec" min="1" max="600" value="60" inputmode="numeric"></label>
+        </div>
+        <div id="tmPracticeControls" hidden>
+          <p class="muted">A timed practice block, such as 5 minutes of handstand kick-ups.</p>
+          <div class="chips tm-presets" id="tmPracticePresets">
+            <button type="button" class="chip on" data-id="kickups">Kick-ups 5 min</button>
+            <button type="button" class="chip" data-id="custom">Custom</button>
+          </div>
+          <div id="tmPracticeCustom" hidden class="row">
+            <label>Minutes<input type="number" id="tmPracticeMin" min="1" max="120" value="3" inputmode="numeric"></label>
+            <label>Name<input id="tmPracticeName" placeholder="Practice block"></label>
+          </div>
+        </div>
+        <div id="tmMiddayIntro" hidden>
+          <p class="muted">Guided 10-minute posture + core: stretches and holds are timed, and you can tap Next when a rep block is done.</p>
+        </div>
+        <div class="emom-status" id="tmStatus">Get ready</div>
+        <div class="emom-clock" id="tmClock">3</div>
+        <div class="emom-exercise" id="tmCue">Handstand wall hold</div>
+        <div class="bar emom-bar"><span id="tmBar"></span></div>
+        <p class="muted" id="tmMeta"></p>
+        <p class="muted" id="tmLogNote"></p>
+        <div class="row emom-actions">
+          <button type="button" class="primary" id="tmStart">Start</button>
+          <button type="button" class="ghost" id="tmReset">Reset</button>
+          <button type="button" class="ghost" id="tmNext" hidden>Next</button>
+          <button type="button" class="ghost chip on" id="tmSound" aria-pressed="true">Beeps on</button>
+        </div>
       </div>
       <p class="muted">Keep the screen on and the ringer up. iPhone silent mode can mute the beeps.</p>
     </div>
@@ -253,8 +321,10 @@
 </nav>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-<script src="logic.js?v=20261129"></script>
-<script src="emom.js?v=20261129"></script>
-<script src="app.js?v=20261129"></script>
+<script src="logic.js?v=20261129b"></script>
+<script src="timer-engine.js?v=20261129b"></script>
+<script src="emom.js?v=20261129b"></script>
+<script src="timers.js?v=20261129b"></script>
+<script src="app.js?v=20261129b"></script>
 </body>
 </html>

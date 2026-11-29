@@ -15,7 +15,7 @@ Repository access: *Only select repositories* → `fitness-data` → Permissions
 - Weight trend with a 7-day moving average; home and camp-clinic weigh-ins are separate series and never mixed.
 - Progression charts for dips, pseudo planche, handstand hold time and EMOM reps (uses structured sets when present, otherwise best-effort parsing of workout notes).
 - Rest-day tracker (Sunday week start, Africa/Cairo): target 2 rest days a week; warns before a 3rd training day in a row and when rest goes over 2 days.
-- EMOM timer on the Workout tab: wall-clock timing (stays accurate if the phone throttles the tab), configurable rounds (default 7), 3-2-1 countdown beeps, a longer beep at each minute and at the end, vibration where the phone allows it, and a screen wake lock while it runs.
+- Timers on the Workout tab (EMOM, timed holds, rest, practice blocks, and the 10-minute midday posture + core session): wall-clock timing (stays accurate if the phone throttles the tab), 3-2-1 countdown beeps, a longer beep at the start and end of an interval, vibration where the phone allows it, and a screen wake lock while a timer runs. A finished hold can fill the next seconds box in the workout log when that exercise is already on the form.
 - Food favourites (usual breakfast, Zero bar, egg, 200 g cottage cheese) and an extra-activity log.
 
 Data stays in the private `fitness-data` repo. The `data.py` CLI there (and the trainer-bot copy) can log the new optional fields.

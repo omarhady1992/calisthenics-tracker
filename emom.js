@@ -4,6 +4,7 @@
   else root.Emom = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
+  var root = typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : {});
 
   var DEFAULTS = {
     rounds: 7,
@@ -258,6 +259,7 @@
     }
 
     function playEvent(ev) {
+      if (root.TimerEngine && !root.TimerEngine.isSoundOn()) return;
       if (!soundOn) return;
       var tone = toneFor(ev.type);
       if (audio) audio.play(tone.freq, tone.duration, tone.volume);
@@ -300,7 +302,9 @@
 
     function unlockAudio() {
       try {
-        if (!audio) {
+        if (root.TimerEngine && root.TimerEngine.sharedAudio) {
+          audio = root.TimerEngine.sharedAudio();
+        } else if (!audio) {
           var C = getAudioContextClass();
           if (C) audio = createAudio(new C());
         }
@@ -310,6 +314,8 @@
 
     function start() {
       if (running) return;
+      try { document.dispatchEvent(new CustomEvent('tracker:timer-start', { detail: { source: 'emom' } })); } catch (eStart) { /* */ }
+      if (root.TimerEngine && root.TimerEngine.stopOthers) root.TimerEngine.stopOthers(null);
       var st = stateAt(elapsedOffset, cfg());
       if (st.done) {
         elapsedOffset = 0;
@@ -373,9 +379,16 @@
     if (soundBtn) {
       soundBtn.addEventListener('click', function () {
         soundOn = !soundOn;
+        if (root.TimerEngine) root.TimerEngine.setSoundOn(soundOn);
         soundBtn.classList.toggle('on', soundOn);
         soundBtn.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
         soundBtn.textContent = soundOn ? 'Beeps on' : 'Beeps off';
+        var tmSound = document.getElementById('tmSound');
+        if (tmSound) {
+          tmSound.classList.toggle('on', soundOn);
+          tmSound.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+          tmSound.textContent = soundOn ? 'Beeps on' : 'Beeps off';
+        }
         if (soundOn) unlockAudio();
       });
       soundBtn.classList.add('on');
@@ -390,6 +403,10 @@
 
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVis);
+      document.addEventListener('tracker:timer-start', function (e) {
+        var src = e.detail && e.detail.source;
+        if (src && src !== 'emom' && running) pause();
+      });
     }
 
     render(stateAt(0, cfg()));
