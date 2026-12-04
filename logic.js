@@ -174,6 +174,8 @@
       activities: Array.isArray(d.activities) ? d.activities : [],
       settings: settings
     };
+    // Keep any other top-level keys (e.g. restDays, syncLog) so saving never drops data.
+    Object.keys(d).forEach(k => { if (!Object.prototype.hasOwnProperty.call(out, k)) out[k] = d[k]; });
     return out;
   }
   function validate(d) {
@@ -193,12 +195,18 @@
     (d.activities || []).forEach((a, i) => {
       if (!isDate(a.date)) errs.push('activities[' + i + '].date invalid');
     });
+    if (d.restDays != null && !Array.isArray(d.restDays)) errs.push('restDays must be an array');
+    (Array.isArray(d.restDays) ? d.restDays : []).forEach((r, i) => {
+      const dt = typeof r === 'string' ? r : r && r.date;
+      if (!isDate(dt)) errs.push('restDays[' + i + '] invalid date');
+    });
     return errs;
   }
   function sortData(d) {
     const by = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
     d.workouts.sort(by); d.food.sort(by); d.weight.sort(by);
     if (Array.isArray(d.activities)) d.activities.sort(by);
+    if (Array.isArray(d.restDays)) d.restDays.sort((a, b) => { const x = typeof a === 'string' ? a : (a && a.date) || '', y = typeof b === 'string' ? b : (b && b.date) || ''; return x < y ? -1 : x > y ? 1 : 0; });
     return d;
   }
   function sameEntry(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
@@ -278,7 +286,10 @@
       const sets = (e.sets || []).map(s => ({ reps: s.reps, seconds: s.seconds, weight_kg: s.weight_kg }));
       if (sets.length) out.push({ name: canonicalExercise(e.name), sets: sets });
     });
-    (w.sets || []).forEach(s => {
+    // The app stores a mirror of exercises[] in the optional top-level sets[]. Only use it when
+    // exercises[] is empty, otherwise every set would be counted twice.
+    const topSets = out.length ? [] : (w.sets || []);
+    topSets.forEach(s => {
       if (!s) return;
       const name = canonicalExercise(s.exercise || s.name);
       if (!name) return;
@@ -544,36 +555,39 @@
     return (data.workouts || []).some(w => w.date === date && /^Day\s\d/.test(w.day || ''));
   }
 
+  // Rest days are explicit (data.restDays). A past day with no workout and no rest mark is "unmarked",
+  // not counted as rest.
   function restTracker(data, today) {
     today = today || todayLocal();
     const ws = weekStart(today), we = addDays(ws, 6);
     const days = [];
-    let restTaken = 0, trainTaken = 0;
+    let restTaken = 0, trainTaken = 0, unmarked = 0;
     for (let i = 0; i < 7; i++) {
       const d = addDays(ws, i);
       const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][i];
       let status;
-      if (d > today) status = 'future';
-      else if (isTrainingDay(data, d)) { status = 'train'; trainTaken++; }
-      else { status = 'rest'; restTaken++; }
-      days.push({ date: d, dow, status, isToday: d === today });
+      if (isTrainingDay(data, d) && d <= today) { status = 'train'; trainTaken++; }
+      else if (isRestDay(data, d) && d <= today) { status = 'rest'; restTaken++; }
+      else if (d > today) status = 'future';
+      else { status = 'unmarked'; unmarked++; }
+      days.push({ date: d, dow, status, isToday: d === today, canToggle: d <= today && !isTrainingDay(data, d) });
     }
-    // streaks ending at today (today counts as rest if no training logged yet)
-    let trainStreak = 0, restStreak = 0;
-    if (isTrainingDay(data, today)) {
-      let d = today;
-      while (isTrainingDay(data, d) && trainStreak < 400) { trainStreak++; d = addDays(d, -1); }
-    } else {
-      let d = today;
-      while (!isTrainingDay(data, d) && restStreak < 400) { restStreak++; d = addDays(d, -1); }
-    }
-    // If today is a training day, rest streak is 0. Train-before-today for "about to log".
-    let trainEndingYesterday = 0;
-    let d = addDays(today, -1);
-    while (isTrainingDay(data, d) && trainEndingYesterday < 400) { trainEndingYesterday++; d = addDays(d, -1); }
+    // Training streak: consecutive training days ending today (or yesterday if nothing logged today yet).
+    const trainEnding = end => { let n = 0, d = end; while (isTrainingDay(data, d) && n < 400) { n++; d = addDays(d, -1); } return n; };
+    const trainStreak = isTrainingDay(data, today) ? trainEnding(today) : 0;
+    const trainEndingYesterday = trainEnding(addDays(today, -1));
+    // Explicit rest streak ending today (or yesterday if today isn't marked and isn't training).
+    const restEnding = end => { let n = 0, d = end; while (isRestDay(data, d) && !isTrainingDay(data, d) && n < 400) { n++; d = addDays(d, -1); } return n; };
+    const restStreak = isRestDay(data, today) ? restEnding(today) : (!isTrainingDay(data, today) ? restEnding(addDays(today, -1)) : 0);
+    // Days since the last logged training or explicit rest (unmarked gap), today excluded.
+    let unmarkedGap = 0, g = addDays(today, -1);
+    while (!isTrainingDay(data, g) && !isRestDay(data, g) && unmarkedGap < 60) { unmarkedGap++; g = addDays(g, -1); }
+    if (!data.workouts.length && !restDayDates(data).length) unmarkedGap = 0;
 
     const warnings = [];
-    if (!isTrainingDay(data, today) && trainEndingYesterday >= 2) {
+    if (isRestDay(data, today) && !isTrainingDay(data, today)) {
+      // rest day marked today: no nagging
+    } else if (!isTrainingDay(data, today) && trainEndingYesterday >= 2) {
       warnings.push({ type: 'train', text: 'You have trained ' + trainEndingYesterday + ' days in a row. A session today would be a 3rd training day without a rest.' });
     } else if (trainStreak >= 3) {
       warnings.push({ type: 'train', text: 'You have trained ' + trainStreak + ' days in a row. Take a rest day soon.' });
@@ -581,12 +595,13 @@
       warnings.push({ type: 'train', text: 'Two training days in a row — rest tomorrow if you can.' });
     }
     if (restStreak > 2) {
-      warnings.push({ type: 'rest', text: 'Rest has gone over 2 days in a row (' + restStreak + ' days). Train today if you can.' });
+      warnings.push({ type: 'rest', text: 'You have marked ' + restStreak + ' rest days in a row. Train today if you can.' });
     }
     return {
       weekStart: ws, weekEnd: we, today, days,
-      restTaken, trainTaken, restTarget: 2,
-      trainStreak, restStreak, warnings
+      restTaken, trainTaken, unmarked, restTarget: 2,
+      trainStreak, restStreak, unmarkedGap, warnings,
+      todayIsRest: isRestDay(data, today), todayIsTrain: isTrainingDay(data, today)
     };
   }
 
@@ -900,6 +915,140 @@
     return null;
   }
 
+  // Plain-text weekly report for sharing / copying.
+  function weeklyReportText(rawData, anyDateInWeek) {
+    const data = normalize(rawData);
+    const r = weeklyReport(data, anyDateInWeek);
+    const st = data.settings;
+    const lines = [];
+    lines.push('💪 Weekly report: ' + shortDate(r.weekStart) + ' → ' + shortDate(r.weekEnd) + ', ' + r.weekEnd.slice(0, 4));
+    lines.push('');
+    lines.push('🏋️ Sessions: ' + r.sessions + '/' + r.planned + (r.totalMin ? ' · ' + r.totalMin + ' min' : '') + (r.avgRpe ? ' · avg RPE ' + r.avgRpe : ''));
+    if (r.daysDone.length) lines.push('   Done: ' + r.daysDone.join(', '));
+    const wk = data.workouts.filter(w => inRange(w.date, r.weekStart, r.weekEnd));
+    wk.forEach(w => {
+      const exs = workoutExercises(w).map(e => e.name + ' ' + (e.sets || []).map(s => setValue(s) + (typeof s.seconds === 'number' && s.reps == null ? 's' : '') + (s.weight_kg != null ? ' (+' + s.weight_kg + ' kg)' : '')).join('/')).join('; ');
+      lines.push('   • ' + shortDate(w.date) + ' ' + (w.day || '') + (exs ? ': ' + exs : ''));
+    });
+    const rest = restDayDates(data).filter(d => inRange(d, r.weekStart, r.weekEnd));
+    lines.push('💤 Rest days marked: ' + rest.length + (rest.length ? ' (' + rest.map(shortDate).join(', ') + ')' : ''));
+    lines.push('');
+    const n = r.nutrition;
+    if (n.daysLogged) {
+      lines.push('🍗 Nutrition (' + n.daysLogged + '/7 days logged)');
+      lines.push('   Avg protein: ' + n.avgProteinG + ' g (target ' + st.proteinTargetG + ' g, hit ' + n.proteinDaysHit + '/' + n.daysLogged + ' days)');
+      lines.push('   Avg calories: ' + n.avgKcal + ' kcal (target ' + st.kcalTargetMin + '–' + st.kcalTargetMax + ')');
+    } else lines.push('🍗 Nutrition: no food logged');
+    const wc = r.weight.change;
+    if (r.weight.end) lines.push('⚖️ Weight: ' + r.weight.end.kg + ' kg' + (wc !== null ? ' (' + (wc > 0 ? '+' : '') + wc + ' kg vs before this week)' : ''));
+    if (r.highlights.length) { lines.push(''); lines.push('🏆 Highlights'); r.highlights.forEach(x => lines.push('   • ' + x)); }
+    if (r.suggestions.length) { lines.push(''); lines.push('🎯 Suggestions'); r.suggestions.forEach(x => lines.push('   • ' + x)); }
+    return lines.join('\n');
+  }
+
+
+  // ---------- Sync operations (offline queue) ----------
+  // An op is plain JSON: { id, message, changes: [...] } so it can be stored locally and replayed later.
+  // change types:
+  //   { type:'append',  coll, entry }                 add entry
+  //   { type:'remove',  coll, entry }                 remove ONE entry equal to `entry` (user-initiated edit/delete/undo)
+  //   { type:'replace', coll, original, entry }       user-initiated edit: swap original for entry
+  //   { type:'settings', patch }                      shallow-merge into settings
+  const SYNC_COLLS = ['workouts', 'food', 'weight', 'activities', 'restDays'];
+  function newOpId() {
+    try { if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID(); } catch (e) { /* */ }
+    return 'op-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+  function cloneJson(x) { return JSON.parse(JSON.stringify(x)); }
+  function makeOp(changes, message) {
+    return { id: newOpId(), message: message || 'Update data.json', changes: changes || [], createdAt: new Date().toISOString() };
+  }
+  function isSynced(data, opId) {
+    return !!(data && Array.isArray(data.syncLog) && data.syncLog.indexOf(opId) >= 0);
+  }
+  function findEqualIndex(arr, entry) {
+    const k = JSON.stringify(entry);
+    return arr.findIndex(x => JSON.stringify(x) === k);
+  }
+  // Apply one op to data (mutates and returns data). If the op id is already in data.syncLog it is skipped,
+  // which makes replaying safe (no duplicates) even if a previous save succeeded but its response was lost.
+  function applyOp(data, op) {
+    if (!op || isSynced(data, op.id)) return data;
+    (op.changes || []).forEach(c => {
+      if (c.type === 'settings') { data.settings = Object.assign({}, data.settings || {}, c.patch || {}); return; }
+      if (SYNC_COLLS.indexOf(c.coll) < 0) return;
+      if (!Array.isArray(data[c.coll])) data[c.coll] = [];
+      const arr = data[c.coll];
+      if (c.type === 'append') {
+        arr.push(cloneJson(c.entry));
+      } else if (c.type === 'remove') {
+        const i = findEqualIndex(arr, c.entry);
+        if (i >= 0) arr.splice(i, 1);
+      } else if (c.type === 'replace') {
+        const i = findEqualIndex(arr, c.original);
+        if (i >= 0) arr.splice(i, 1, cloneJson(c.entry));
+        else arr.push(cloneJson(c.entry)); // original was changed elsewhere: keep both rather than lose the edit
+      }
+    });
+    if (op.id) {
+      if (!Array.isArray(data.syncLog)) data.syncLog = [];
+      data.syncLog.push(op.id);
+    }
+    return sortData(data);
+  }
+  function applyOps(data, ops) {
+    (ops || []).forEach(op => applyOp(data, op));
+    return data;
+  }
+  // Drop pending ops that the server copy already contains.
+  function prunePending(data, pending) {
+    return (pending || []).filter(op => !isSynced(data, op.id));
+  }
+  function isNetworkError(e) {
+    if (!e) return false;
+    if (e.status) return e.status >= 500 || e.status === 429;
+    return true; // fetch TypeError (offline, DNS, CORS-blocked network failure)
+  }
+
+  // Turn a user action expressed as a function into a replayable op by diffing before/after snapshots.
+  // Removed + added pairs in the same collection become a 'replace' (edit).
+  function diffToChanges(before, after) {
+    const changes = [];
+    SYNC_COLLS.forEach(coll => {
+      const b = Array.isArray(before[coll]) ? before[coll] : [];
+      const a = Array.isArray(after[coll]) ? after[coll] : [];
+      const count = arr => { const m = new Map(); arr.forEach(x => { const k = JSON.stringify(x); m.set(k, (m.get(k) || { n: 0, v: x })); m.get(k).n++; }); return m; };
+      const bc = count(b), ac = count(a);
+      const removed = [], added = [];
+      new Set([].concat(Array.from(bc.keys()), Array.from(ac.keys()))).forEach(k => {
+        const bn = bc.has(k) ? bc.get(k).n : 0, an = ac.has(k) ? ac.get(k).n : 0;
+        const v = bc.has(k) ? bc.get(k).v : ac.get(k).v;
+        for (let i = 0; i < bn - an; i++) removed.push(v);
+        for (let i = 0; i < an - bn; i++) added.push(v);
+      });
+      const pairs = Math.min(removed.length, added.length);
+      for (let i = 0; i < pairs; i++) changes.push({ type: 'replace', coll, original: removed[i], entry: added[i] });
+      for (let i = pairs; i < removed.length; i++) changes.push({ type: 'remove', coll, entry: removed[i] });
+      for (let i = pairs; i < added.length; i++) changes.push({ type: 'append', coll, entry: added[i] });
+    });
+    const bs = JSON.stringify(before.settings || {}), as = JSON.stringify(after.settings || {});
+    if (bs !== as) {
+      const patch = {};
+      Object.keys(after.settings || {}).forEach(k => { if (JSON.stringify(after.settings[k]) !== JSON.stringify((before.settings || {})[k])) patch[k] = after.settings[k]; });
+      changes.push({ type: 'settings', patch });
+    }
+    return changes;
+  }
+
+
+  // ---------- Explicit rest days ----------
+  function restDayDates(data) {
+    return (data.restDays || []).map(r => (typeof r === 'string' ? r : r && r.date)).filter(isDate);
+  }
+  function isRestDay(data, date) {
+    return restDayDates(data).indexOf(date) >= 0;
+  }
+
   // ---------- Base64 UTF-8 ----------
   function b64encode(str) {
     const bytes = new TextEncoder().encode(str);
@@ -980,7 +1129,9 @@
     estimateActivityKcal, dayActivityBurn, nutritionRings, restTracker, isTrainingDay, latestWeightKg, activityMet,
     b64encode, b64decode, GitHubStore,
     shortDate, baseExerciseName, splitLoad, workoutExerciseRows, exerciseBaseNames, exerciseTrend, personalBests,
-    nutritionTrend, recentFoods, previousSession
+    nutritionTrend, recentFoods, previousSession,
+    newOpId, makeOp, applyOp, applyOps, prunePending, isSynced, isNetworkError, cloneJson,
+    restDayDates, isRestDay, weeklyReportText, diffToChanges, SYNC_COLLS
   };
   if (typeof module === 'object' && module.exports) module.exports = L; else root.FitLogic = L;
 })(typeof window !== 'undefined' ? window : globalThis);

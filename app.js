@@ -20,33 +20,123 @@
     return e.message || String(e);
   }
 
-  // ---------- persistence ----------
-  async function mutate(fn, message, msgId, okText) {
+  // ---------- persistence (with offline queue) ----------
+  const PENDING_KEY = 'fitTracker.pending';
+  let baseData = L.emptyData();   // last copy confirmed on GitHub
+  let pending = [];               // ops not yet confirmed on GitHub
+  let syncing = false;
+  function loadPending() { try { const p = JSON.parse(localStorage.getItem(PENDING_KEY)); return Array.isArray(p) ? p : []; } catch (e) { return []; } }
+  function savePending() { try { localStorage.setItem(PENDING_KEY, JSON.stringify(pending)); } catch (e) { /* storage full */ } }
+  function cacheBase() { try { localStorage.setItem(CACHE_KEY, JSON.stringify(baseData)); } catch (e) { /* */ } }
+  // Displayed data = server copy + pending ops (ops already on the server are skipped via syncLog).
+  function rebuildData() {
+    pending = L.prunePending(baseData, pending);
+    savePending();
+    data = L.applyOps(L.cloneJson(baseData), pending);
+  }
+  function updatePendingBar() {
+    const bar = $('pendingBar'); if (!bar) return;
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (!pending.length) { bar.hidden = true; document.body.classList.remove('has-pending'); return; }
+    bar.hidden = false; document.body.classList.add('has-pending');
+    bar.innerHTML = '<span>⏳ ' + pending.length + ' change' + (pending.length === 1 ? '' : 's') + ' saved on this device, waiting to sync' + (offline ? ' (offline)' : '') + '</span>' +
+      '<button type="button" id="pendingSyncBtn">Sync now</button>';
+    const b = $('pendingSyncBtn'); if (b) b.onclick = () => syncPending(true);
+  }
+  // Apply an op: locally right away, then try to push the queue to GitHub.
+  async function commitOp(op, msgId, okText) {
+    pending.push(op);
+    savePending();
+    rebuildData();
+    renderAll();
+    updatePendingBar();
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      status('Saved offline', '');
+      if (msgId) msg(msgId, 'Saved on this device. It will sync when you are back online.', 'ok');
+      return { ok: true, synced: false, op };
+    }
     status('Saving…');
-    try {
-      data = await store.mutate(fn, message);
-      localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+    const r = await syncPending(false);
+    if (r.synced) {
       status('Saved ✓', 'ok');
       if (msgId) msg(msgId, okText || 'Saved ✓', 'ok');
-      renderAll();
-      return true;
-    } catch (e) {
-      status('Save failed', 'err');
-      if (msgId) msg(msgId, errText(e), 'err'); else alert(errText(e));
-      return false;
+    } else if (r.network) {
+      status('Saved offline', '');
+      if (msgId) msg(msgId, 'Saved on this device. It will sync when you are back online.', 'ok');
+    } else {
+      status('Saved on device, sync failed', 'err');
+      if (msgId) msg(msgId, 'Saved on this device, but sync failed: ' + r.error, 'err');
     }
+    return { ok: true, synced: r.synced, op };
+  }
+  // Backwards-compatible wrapper: existing forms pass a function that edits a draft.
+  async function mutate(fn, message, msgId, okText) {
+    const draft = L.cloneJson(data);
+    let res;
+    try { res = fn(draft); } catch (e) { if (msgId) msg(msgId, e.message || String(e), 'err'); else alert(e.message || String(e)); return false; }
+    const after = res || draft;
+    const changes = L.diffToChanges(data, after);
+    if (!changes.length) { if (msgId) msg(msgId, 'Nothing changed.', ''); return true; }
+    const r = await commitOp(L.makeOp(changes, message), msgId, okText);
+    return r.ok;
+  }
+  // Push pending ops one by one. Each op is written together with its id in data.syncLog, so if the
+  // response is lost and we retry, the reload shows the id and the op is not applied twice.
+  async function syncPending(manual) {
+    if (syncing) return { synced: false, busy: true };
+    if (!pending.length) { updatePendingBar(); return { synced: true }; }
+    syncing = true;
+    try {
+      while (pending.length) {
+        const op = pending[0];
+        let done = false;
+        for (let attempt = 0; attempt < 4 && !done; attempt++) {
+          const r = await store.load();
+          baseData = r.data; cacheBase();
+          if (L.isSynced(baseData, op.id)) { pending.shift(); savePending(); done = true; break; }
+          const next = L.applyOp(L.cloneJson(baseData), op);
+          try {
+            await store.save(next, op.message, r.sha);
+            baseData = next; cacheBase();
+            pending.shift(); savePending();
+            done = true;
+          } catch (e) {
+            if ((e.status === 409 || e.status === 422) && attempt < 3) { await new Promise(res => setTimeout(res, 300 * (attempt + 1))); continue; }
+            throw e;
+          }
+        }
+      }
+      rebuildData(); renderAll(); updatePendingBar();
+      if (manual) status('Synced ✓', 'ok');
+      return { synced: true };
+    } catch (e) {
+      rebuildData(); renderAll(); updatePendingBar();
+      return { synced: false, network: L.isNetworkError(e), error: errText(e) };
+    } finally { syncing = false; }
   }
   async function reload() {
+    if (syncing) return false;
     status('Loading…');
     try {
       const r = await store.load();
-      data = L.sortData(r.data);
-      localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+      baseData = L.sortData(r.data); cacheBase();
+      rebuildData();
+      if (pending.length) {
+        const s = await syncPending(false);
+        if (!s.synced) { status(pending.length + ' change' + (pending.length === 1 ? '' : 's') + ' waiting to sync', ''); renderAll(); return true; }
+      }
       status(r.missing ? 'data.json not found; it will be created on first save' : 'Synced ✓', r.missing ? '' : 'ok');
       renderAll();
+      updatePendingBar();
       return true;
-    } catch (e) { status(errText(e), 'err'); return false; }
+    } catch (e) {
+      // Offline: keep showing the cached copy plus pending changes.
+      rebuildData(); renderAll(); updatePendingBar();
+      status(L.isNetworkError(e) ? (pending.length ? 'Offline · ' + pending.length + ' waiting to sync' : 'Offline · showing saved copy') : errText(e), L.isNetworkError(e) ? '' : 'err');
+      return false;
+    }
   }
+
   function removeEntry(arr, original) {
     const i = arr.findIndex(x => L.sameEntry(x, original));
     if (i < 0) throw new Error('That entry changed on another device. Reload and try again.');
@@ -60,7 +150,10 @@
     store = new L.GitHubStore(cfg);
     $('setup').hidden = true; $('app').hidden = false; $('tabs').hidden = false;
     $('connInfo').textContent = 'Connected to ' + cfg.owner + '/' + cfg.repo + '/' + cfg.path + '. Token stored only in this browser.';
-    try { const c = JSON.parse(localStorage.getItem(CACHE_KEY)); if (c) data = L.normalize(c); } catch (e) { /* ignore */ }
+    try { const c = JSON.parse(localStorage.getItem(CACHE_KEY)); if (c) baseData = L.normalize(c); } catch (e) { /* ignore */ }
+    pending = loadPending();
+    rebuildData();
+    updatePendingBar();
     renderAll();
     reload();
   }
@@ -79,6 +172,7 @@
     } catch (e) { msg('setupMsg', errText(e), 'err'); }
   });
   $('logoutBtn').addEventListener('click', () => {
+    if (pending.length && !confirm(pending.length + ' change' + (pending.length === 1 ? ' has' : 's have') + ' not synced to GitHub yet. If you forget the token now, ' + (pending.length === 1 ? 'it' : 'they') + ' will stay on this device and sync after you reconnect. Continue?')) return;
     if (!confirm('Remove the token and cached data from this browser?')) return;
     localStorage.removeItem(CFG_KEY); localStorage.removeItem(CACHE_KEY); location.reload();
   });
@@ -105,13 +199,13 @@
     if (!block) return { ok: false, reason: 'no-match', name };
     const type = block.querySelector('.ex-type');
     if (type && type.value !== 'seconds') type.value = 'seconds';
-    let inputs = [...block.querySelectorAll('.set input')];
+    let inputs = [...block.querySelectorAll('.set .set-val')];
     let input = inputs.find(i => i.value === '');
     if (!input) {
       const add = block.querySelector('.add-set');
       if (add) {
         add.click();
-        inputs = [...block.querySelectorAll('.set input')];
+        inputs = [...block.querySelectorAll('.set .set-val')];
         input = inputs[inputs.length - 1];
       }
     }
@@ -165,7 +259,11 @@
       const s = document.createElement('div'); s.className = 'set';
       const lastV = last[idx] ? L.setValue(last[idx]) : null;
       const ph = p && p.target != null ? p.target : (lastV != null ? lastV : '');
-      s.innerHTML = '<input type="number" min="0" inputmode="numeric" placeholder="' + esc(ph) + '" value="' + (val != null ? esc(val) : '') + '"><small>' + (ex.plan && ex.plan.emom ? 'R' : 'S') + (idx + 1) + (lastV != null ? ' · last ' + lastV : '') + '</small>';
+      const v = (val && typeof val === 'object') ? L.setValue(val) : val;
+      const kg = (val && typeof val === 'object' && val.weight_kg != null && isFinite(Number(val.weight_kg))) ? Number(val.weight_kg) : null;
+      const lastKg = last[idx] && last[idx].weight_kg != null ? Number(last[idx].weight_kg) : null;
+      s.innerHTML = '<input class="set-val" type="number" min="0" inputmode="numeric" placeholder="' + esc(ph) + '" value="' + (v != null ? esc(v) : '') + '">' +
+        '<input class="set-kg" type="number" min="0" step="0.5" inputmode="decimal" placeholder="' + (lastKg != null ? '+' + esc(lastKg) : '+kg') + '" title="Added weight (kg), optional" aria-label="Added weight kg" value="' + (kg != null ? esc(kg) : '') + '"><small>' + (ex.plan && ex.plan.emom ? 'R' : 'S') + (idx + 1) + (lastV != null ? ' · last ' + lastV : '') + '</small>';
       setsEl.appendChild(s);
     };
     ex.sets.forEach((s, i) => addSet(s, i));
@@ -190,10 +288,13 @@
       const name = div.querySelector('.ex-name').value.trim();
       const type = div.querySelector('.ex-type').value;
       const sets = [];
-      div.querySelectorAll('.set input').forEach(i => {
-        if (i.value === '') return;
+      div.querySelectorAll('.set').forEach(sd => {
+        const i = sd.querySelector('.set-val'), k = sd.querySelector('.set-kg');
+        if (!i || i.value === '') return;
         const v = Number(i.value); if (!isFinite(v) || v < 0) return;
-        sets.push(type === 'seconds' ? { reps: null, seconds: v } : { reps: v, seconds: null });
+        const row = type === 'seconds' ? { reps: null, seconds: v } : { reps: v, seconds: null };
+        if (k && k.value !== '') { const kv = Number(k.value); if (isFinite(kv) && kv > 0) row.weight_kg = kv; }
+        sets.push(row);
       });
       if (name && sets.length) exercises.push({ name, sets });
     });
@@ -237,7 +338,7 @@
     const planDay = L.PLAN[daySel.value];
     (w.exercises || []).forEach(e => {
       const pe = planDay.exercises.find(x => x.name === e.name);
-      wrap.appendChild(exBlock({ name: e.name, type: L.setUnit(e.sets) === 's' ? 'seconds' : 'reps', sets: (e.sets || []).map(L.setValue), plan: pe ? Object.assign({ emom: !!planDay.emom }, pe) : null }));
+      wrap.appendChild(exBlock({ name: e.name, type: L.setUnit(e.sets) === 's' ? 'seconds' : 'reps', sets: (e.sets || []).slice(), plan: pe ? Object.assign({ emom: !!planDay.emom }, pe) : null }));
     });
     $('wDur').value = w.durationMin || ''; $('wRpe').value = w.rpe || ''; $('wNotes').value = w.notes || '';
     updateRepeatRow();
@@ -263,13 +364,13 @@
     const day = daySel.value;
     const prev = L.previousSession(data, day, $('wDate').value || L.todayLocal(), editing.workout);
     if (!prev) { msg('wMsg', 'No earlier ' + day + ' session found.', 'err'); return; }
-    const filled = [...$('wExercises').querySelectorAll('.set input')].some(i => i.value !== '');
+    const filled = [...$('wExercises').querySelectorAll('.set .set-val')].some(i => i.value !== '');
     if (filled && !confirm('Replace the exercises and sets currently on the form with your ' + L.shortDate(prev.date) + ' session?')) return;
     const wrap = $('wExercises'); wrap.innerHTML = '';
     const planDay = L.PLAN[day] || { exercises: [] };
     prev.exercises.forEach(e => {
       const pe = planDay.exercises.find(x => x.name === e.name);
-      const sets = (e.sets || []).map(L.setValue);
+      const sets = (e.sets || []).slice();
       wrap.appendChild(exBlock({ name: e.name, type: L.setUnit(e.sets) === 's' ? 'seconds' : 'reps', sets: sets.length ? sets : [null], plan: pe ? Object.assign({ emom: !!planDay.emom }, pe) : null }));
     });
     msg('wMsg', 'Loaded ' + day + ' from ' + L.shortDate(prev.date) + '. Adjust any set, then save.', 'ok');
@@ -292,6 +393,11 @@
       b.title = p.proteinG + ' g protein, ' + p.kcal + ' kcal' + (p.estimate ? ' — estimate' : '');
       b.onclick = () => {
         const r = L.applyFavourite(p, $('fMult').value);
+        if (foodTapMode === 'log' && !editing.food) {
+          const meal = L.MEALS.find(x => x.toLowerCase() === String(r.meal || '').toLowerCase()) || $('fMeal').value || defaultMeal();
+          quickLogFood({ description: r.description, proteinG: r.proteinG, kcal: r.kcal, meal });
+          return;
+        }
         $('fDesc').value = r.description; $('fProt').value = r.proteinG; $('fKcal').value = r.kcal;
         if (r.meal && !editing.food) $('fMeal').value = r.meal;
       };
@@ -304,6 +410,7 @@
     b.textContent = p.label + ' · ' + p.proteinG + 'g'; b.title = p.proteinG + ' g protein, ' + p.kcal + ' kcal';
     b.onclick = () => {
       const r = L.applyPreset(p, $('fMult').value);
+      if (foodTapMode === 'log' && !editing.food) { quickLogFood({ description: r.description, proteinG: r.proteinG, kcal: r.kcal, meal: $('fMeal').value || defaultMeal() }); return; }
       $('fDesc').value = r.description; $('fProt').value = r.proteinG; $('fKcal').value = r.kcal;
     };
     $('fPresets').appendChild(b);
@@ -350,6 +457,11 @@
       b.title = f.description + ' — ' + f.proteinG + ' g protein, ' + f.kcal + ' kcal (logged ' + f.date + ')';
       b.onclick = () => {
         const m = Number($('fMult').value) || 1;
+        if (foodTapMode === 'log' && !editing.food) {
+          const meal = L.MEALS.find(x => x.toLowerCase() === String(f.meal || '').toLowerCase()) || $('fMeal').value || defaultMeal();
+          quickLogFood({ description: m === 1 ? f.description : (m + ' × ' + f.description), proteinG: L.round1(f.proteinG * m), kcal: Math.round(f.kcal * m), meal });
+          return;
+        }
         $('fDesc').value = m === 1 ? f.description : (m + ' × ' + f.description);
         $('fProt').value = L.round1(f.proteinG * m);
         $('fKcal').value = Math.round(f.kcal * m);
@@ -358,6 +470,62 @@
       };
       box.appendChild(b);
     });
+  }
+
+  // ---------- one-tap food logging with undo ----------
+  const TAP_KEY = 'fitTracker.foodTapMode';
+  let foodTapMode = 'log';
+  try { foodTapMode = localStorage.getItem(TAP_KEY) === 'fill' ? 'fill' : 'log'; } catch (e) { /* */ }
+  function renderTapMode() {
+    document.querySelectorAll('#fTapMode .chip').forEach(c => c.classList.toggle('on', c.dataset.mode === foodTapMode));
+  }
+  $('fTapMode').addEventListener('click', e => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    foodTapMode = b.dataset.mode === 'fill' ? 'fill' : 'log';
+    try { localStorage.setItem(TAP_KEY, foodTapMode); } catch (err) { /* */ }
+    renderTapMode();
+  });
+  renderTapMode();
+
+  let undoState = null, undoTimer = null;
+  function showUndo(text, entry) {
+    undoState = { entry };
+    $('undoText').textContent = text;
+    $('undoToast').hidden = false; document.body.classList.add('has-toast');
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(hideUndo, 10000);
+  }
+  function hideUndo() { $('undoToast').hidden = true; document.body.classList.remove('has-toast'); undoState = null; clearTimeout(undoTimer); }
+  $('undoBtn').addEventListener('click', async () => {
+    if (!undoState) return;
+    const entry = undoState.entry;
+    hideUndo();
+    // Undo removes only the entry this one-tap just added (matched exactly, including its logId).
+    await mutate(d => {
+      const i = d.food.findIndex(x => x && entry.logId && x.logId === entry.logId);
+      if (i < 0) throw new Error('That entry is no longer there.');
+      d.food.splice(i, 1);
+    }, 'Undo one-tap food ' + entry.date, 'fMsg', 'Undone ✓');
+  });
+
+  let lastQuickLog = 0;
+  async function quickLogFood(item) {
+    const now = Date.now();
+    if (now - lastQuickLog < 1200) return; // ignore accidental double taps
+    lastQuickLog = now;
+    const entry = {
+      date: $('fDate').value || L.todayLocal(),
+      meal: item.meal || $('fMeal').value || defaultMeal(),
+      description: item.description,
+      proteinG: L.round1(Number(item.proteinG) || 0),
+      kcal: Math.round(Number(item.kcal) || 0),
+      logId: L.newOpId()
+    };
+    const r = await commitOp(L.makeOp([{ type: 'append', coll: 'food', entry }], 'Log food ' + entry.date + ' ' + entry.meal + ' (one tap)'), 'fMsg');
+    if (r.ok) {
+      const t = L.dayTotals(data, entry.date);
+      showUndo('Logged ' + entry.description.slice(0, 40) + (entry.description.length > 40 ? '…' : '') + ' · ' + entry.proteinG + ' g / ' + entry.kcal + ' kcal' + (r.synced ? '' : ' (offline)'), entry);
+    }
   }
 
   // ---------- weight form ----------
@@ -453,7 +621,9 @@
   function itemRow(title, sub, onEdit, onDel) {
     const d = document.createElement('div'); d.className = 'item';
     d.innerHTML = '<div><div class="t">' + esc(title) + '</div><div class="s">' + esc(sub) + '</div></div><div class="acts"><button type="button" title="Edit">✏️</button><button type="button" title="Delete">🗑</button></div>';
-    const [e, x] = d.querySelectorAll('button'); e.onclick = onEdit; x.onclick = onDel;
+    const [e, x] = d.querySelectorAll('button');
+    if (onEdit) e.onclick = onEdit; else e.remove();
+    if (onDel) x.onclick = onDel; else x.remove();
     return d;
   }
   function del(kind, entry) {
@@ -469,7 +639,7 @@
     return (date === L.todayLocal() ? 'Today · ' : '') + dow + ' ' + L.shortDate(date);
   }
   function setsText(sets) {
-    return (sets || []).map(s => L.setValue(s) + (typeof s.seconds === 'number' && s.reps == null ? 's' : '')).join('/');
+    return (sets || []).map(s => L.setValue(s) + (typeof s.seconds === 'number' && s.reps == null ? 's' : '') + (s && s.weight_kg != null ? ' (+' + s.weight_kg + 'kg)' : '')).join('/');
   }
   function workoutRow(w) {
     const d = document.createElement('div'); d.className = 'item';
@@ -493,6 +663,8 @@
       text: (f.meal || '') + ' ' + (f.description || ''), row: () => itemRow('🍗 ' + mealLabel(f.meal) + ': ' + f.description, f.proteinG + ' g protein · ' + f.kcal + ' kcal', () => editFood(f), () => del('food', f)) }));
     if (hFilter === 'all' || hFilter === 'weight') data.weight.forEach(k => items.push({ date: k.date, k: 2,
       text: 'weight ' + k.kg + ' ' + (k.notes || ''), row: () => itemRow('⚖️ ' + k.kg + ' kg', (L.weightSource(k) === 'clinic' ? 'Camp clinic' : 'Home') + (k.notes ? ' · ' + k.notes : ''), () => editWeight(k), () => del('weight', k)) }));
+    if (hFilter === 'all' || hFilter === 'rest') (data.restDays || []).forEach(r => { const dt = typeof r === 'string' ? r : r && r.date; if (!L.isDate(dt)) return; items.push({ date: dt, k: 4,
+      text: 'rest day', row: () => itemRow('💤 Rest day', 'Marked rest day', null, () => toggleRestDay(dt)) }); });
     if (hFilter === 'all' || hFilter === 'activities') (data.activities || []).forEach(a => items.push({ date: a.date, k: 3,
       text: 'activity ' + (a.type || ''), row: () => itemRow('🏃 ' + a.type, (a.minutes || 0) + ' min · ' + (a.intensity || 'mod') + ' · ' + L.estimateActivityKcal(a, data) + ' kcal', () => editActivity(a), () => del('activities', a)) }));
     const shown = q ? items.filter(i => (i.text + ' ' + i.date).toLowerCase().indexOf(q) >= 0) : items;
@@ -538,11 +710,30 @@
   function renderRest() {
     const r = L.restTracker(data, L.todayLocal());
     $('restWarn').innerHTML = r.warnings.map(w => '<div class="warn-banner">' + esc(w.text) + '</div>').join('');
-    $('restWeek').innerHTML = r.days.map(d => '<span class="' + d.status + (d.isToday ? ' today' : '') + '">' + d.dow + '<br>' + (d.status === 'train' ? '🏋️' : d.status === 'rest' ? '💤' : '·') + '</span>').join('');
+    const icon = st => st === 'train' ? '🏋️' : st === 'rest' ? '💤' : '·';
+    $('restWeek').innerHTML = r.days.map(d => '<' + (d.canToggle ? 'button type="button"' : 'span') + ' class="' + d.status + (d.isToday ? ' today' : '') + '" data-date="' + d.date + '"' +
+      (d.canToggle ? ' aria-pressed="' + (d.status === 'rest') + '" title="' + (d.status === 'rest' ? 'Unmark rest day' : 'Mark as rest day') + '"' : '') + '>' +
+      d.dow + '<br>' + icon(d.status) + '</' + (d.canToggle ? 'button' : 'span') + '>').join('');
     const left = Math.max(0, r.restTarget - r.restTaken);
-    $('restSummary').textContent = r.restTaken + ' / ' + r.restTarget + ' rest days so far this week (Sun–Sat, Cairo).' +
-      (r.restTaken > r.restTarget ? ' That is more rest than the 2-day target.' : (left ? ' ' + left + ' rest day' + (left === 1 ? '' : 's') + ' still to take.' : ' Target hit.'));
+    const unmarkedPast = r.days.filter(d => d.status === 'unmarked' && !d.isToday).length;
+    $('restSummary').textContent = r.restTaken + ' / ' + r.restTarget + ' rest days marked this week (Sun–Sat, Cairo).' +
+      (unmarkedPast ? ' ' + unmarkedPast + ' earlier day' + (unmarkedPast === 1 ? '' : 's') + ' not marked.' : '') +
+      (r.restTaken > r.restTarget ? ' That is more rest than the 2-day target.' : (left ? ' ' + left + ' more to reach the target.' : ' Target hit.'));
+    const tb = $('restTodayBtn');
+    if (tb) {
+      tb.hidden = r.todayIsTrain;
+      tb.textContent = r.todayIsRest ? '↩ Unmark today as rest day' : '💤 Mark today as rest day';
+    }
   }
+  function toggleRestDay(date) {
+    if (!L.isDate(date) || date > L.todayLocal()) return;
+    if (L.isTrainingDay(data, date)) { return; }
+    const marked = L.isRestDay(data, date);
+    const change = marked ? { type: 'remove', coll: 'restDays', entry: (data.restDays || []).find(x => (typeof x === 'string' ? x : x && x.date) === date) } : { type: 'append', coll: 'restDays', entry: { date } };
+    commitOp(L.makeOp([change], (marked ? 'Unmark' : 'Mark') + ' rest day ' + date));
+  }
+  $('restWeek').addEventListener('click', e => { const b = e.target.closest('button[data-date]'); if (b) toggleRestDay(b.dataset.date); });
+  $('restTodayBtn').addEventListener('click', () => toggleRestDay(L.todayLocal()));
   function lineChart(key, canvasId, emptyId, labels, datasets, emptyText) {
     $(emptyId).textContent = labels.length ? '' : emptyText;
     chart(key, canvasId, { type: 'line', data: { labels, datasets },
@@ -745,6 +936,48 @@
     ] }, options: baseOpts });
   }
 
+  // ---------- share / copy weekly report ----------
+  function currentReportText() { return L.weeklyReportText(data, $('rDate').value || L.todayLocal()); }
+  async function copyText(text) {
+    try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (e) { /* fall through */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed'; ta.style.top = '0'; ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select(); ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch (e) { return false; }
+  }
+  function showReportTextFallback(text) {
+    let box = $('rTextBox');
+    if (!box) {
+      box = document.createElement('textarea');
+      box.id = 'rTextBox'; box.rows = 12; box.readOnly = true; box.className = 'report-text';
+      $('rShareMsg').insertAdjacentElement('afterend', box);
+    }
+    box.value = text; box.hidden = false;
+    box.focus(); box.select();
+  }
+  $('rCopy').addEventListener('click', async () => {
+    const text = currentReportText();
+    const ok = await copyText(text);
+    if (ok) msg('rShareMsg', 'Report copied ✓', 'ok');
+    else { showReportTextFallback(text); msg('rShareMsg', 'Could not copy automatically. Select the text below and copy it.', ''); }
+  });
+  $('rShare').addEventListener('click', async () => {
+    const text = currentReportText();
+    if (navigator.share) {
+      try { await navigator.share({ title: 'Weekly calisthenics report', text }); msg('rShareMsg', '', ''); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    const ok = await copyText(text);
+    if (ok) msg('rShareMsg', 'Sharing is not available here, so the report was copied ✓', 'ok');
+    else { showReportTextFallback(text); msg('rShareMsg', 'Sharing is not available here. Select the text below and copy it.', ''); }
+  });
+
   // ---------- render all ----------
   function renderAll() {
     const s = data.settings;
@@ -764,4 +997,6 @@
     const v = location.hash.slice(1); if (v && $('v-' + v)) show(v); else show('dash');
   } else { $('setup').hidden = false; }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && store) reload(); });
+  window.addEventListener('online', () => { if (store) reload(); });
+  window.addEventListener('offline', () => { updatePendingBar(); status(pending.length ? 'Offline · ' + pending.length + ' waiting to sync' : 'Offline', ''); });
 })();

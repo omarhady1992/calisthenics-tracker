@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#111827">
 <meta name="robots" content="noindex">
 <title>Calisthenics Tracker</title>
-<link rel="stylesheet" href="style.css?v=20261204a">
+<link rel="stylesheet" href="style.css?v=20261204b">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💪</text></svg>">
 </head>
 <body>
@@ -70,6 +70,10 @@
       <div id="restWarn"></div>
       <div class="rest-week" id="restWeek"></div>
       <p class="muted" id="restSummary"></p>
+      <div class="row rest-actions">
+        <button type="button" class="ghost" id="restTodayBtn">💤 Mark today as rest day</button>
+      </div>
+      <p class="muted rest-hint">Tap a past day to mark or unmark it as a rest day. Only days you mark count as rest.</p>
       <button type="button" class="ghost" id="goMidday" style="margin-top:8px">Start midday posture + core</button>
     </div>
     <div class="card" id="nextUp"></div>
@@ -215,7 +219,13 @@
         <label>Date<input type="date" id="fDate" required></label>
         <label>Meal<select id="fMeal"></select></label>
       </div>
-      <p class="muted" style="margin:0">Favourites</p>
+      <div class="tap-mode">
+        <span class="muted">Tapping a favourite or recent food:</span>
+        <div class="chips seg" id="fTapMode">
+          <button type="button" class="chip on" data-mode="log">⚡ Logs it now</button>
+          <button type="button" class="chip" data-mode="fill">✏️ Fills the form</button>
+        </div>
+      </div>
       <div class="presets">
         <label class="mult">× <input type="number" id="fMult" value="1" min="0.25" step="0.25" inputmode="decimal"></label>
         <div id="fFavourites" class="chips"></div>
@@ -286,6 +296,11 @@
         <button class="ghost" id="rNext">›</button>
       </div>
       <div id="rOut"></div>
+      <div class="row report-actions">
+        <button type="button" class="primary" id="rShare">📤 Share report</button>
+        <button type="button" class="ghost" id="rCopy">📋 Copy as text</button>
+      </div>
+      <div id="rShareMsg" class="msg"></div>
     </div>
   </section>
 
@@ -293,7 +308,7 @@
   <section id="v-history" class="view" hidden>
     <div class="card">
       <div class="chips" id="hFilter">
-        <button class="chip on" data-k="all">All</button><button class="chip" data-k="workouts">Workouts</button><button class="chip" data-k="food">Food</button><button class="chip" data-k="weight">Weight</button><button class="chip" data-k="activities">Activity</button>
+        <button class="chip on" data-k="all">All</button><button class="chip" data-k="workouts">Workouts</button><button class="chip" data-k="food">Food</button><button class="chip" data-k="weight">Weight</button><button class="chip" data-k="activities">Activity</button><button class="chip" data-k="rest">Rest</button>
       </div>
       <input type="search" id="hSearch" placeholder="Search history (e.g. chicken, dips)" autocomplete="off" enterkeyhint="search">
       <div id="hList"></div>
@@ -331,6 +346,12 @@
   </section>
 </main>
 
+<div id="pendingBar" class="pending-bar" hidden></div>
+<div id="undoToast" class="undo-toast" hidden role="status" aria-live="polite">
+  <span id="undoText"></span>
+  <button type="button" id="undoBtn">Undo</button>
+</div>
+
 <nav class="tabs" id="tabs" hidden>
   <button data-v="dash" class="on"><span>📊</span>Home</button>
   <button data-v="workout"><span>🏋️</span>Workout</button>
@@ -342,10 +363,10 @@
 </nav>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-<script src="logic.js?v=20261204a"></script>
-<script src="timer-engine.js?v=20261204a"></script>
-<script src="emom.js?v=20261204a"></script>
-<script src="timers.js?v=20261204a"></script>
-<script src="app.js?v=20261204a"></script>
+<script src="logic.js?v=20261204b"></script>
+<script src="timer-engine.js?v=20261204b"></script>
+<script src="emom.js?v=20261204b"></script>
+<script src="timers.js?v=20261204b"></script>
+<script src="app.js?v=20261204b"></script>
 </body>
 </html>

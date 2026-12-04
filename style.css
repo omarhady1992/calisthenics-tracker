@@ -135,3 +135,28 @@ ul.pb-week li{margin:2px 0}
 .pb-was{opacity:.8}
 .pb-val{text-align:right}
 .pb-load{display:block;font-size:11px;font-weight:500}
+
+/* v2: offline queue, undo toast, one-tap food, per-set kg, rest marking, report share */
+.pending-bar{position:fixed;left:8px;right:8px;bottom:calc(70px + env(safe-area-inset-bottom));z-index:20;display:flex;align-items:center;justify-content:space-between;gap:8px;background:#3a2a0a;border:1px solid var(--warn);color:#fcd34d;border-radius:12px;padding:8px 10px;font-size:13px}
+.pending-bar button{background:#1f2740;border:1px solid var(--line);padding:6px 10px;font-size:13px;flex:none}
+.undo-toast{position:fixed;left:8px;right:8px;bottom:calc(70px + env(safe-area-inset-bottom));z-index:21;display:flex;align-items:center;justify-content:space-between;gap:8px;background:#0f2a1a;border:1px solid var(--acc);color:#d1fae5;border-radius:12px;padding:10px 12px;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.undo-toast button{background:var(--acc);color:#04210f;font-weight:700;padding:8px 14px;flex:none}
+.undo-toast[hidden],.pending-bar[hidden]{display:none}
+.tap-mode{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.chips.seg{margin:0;flex-wrap:nowrap}
+.chips.seg .chip{padding:6px 10px}
+.set .set-kg{margin-top:4px;padding:5px 2px;font-size:13px;text-align:center;border-style:dashed;color:#c4b5fd}
+.set .set-kg::placeholder{color:#7c6fb0}
+.rest-week button{flex:1;text-align:center;padding:7px 2px;border-radius:8px;font-size:11px;background:#0e1426;color:var(--mut);border:0;font-family:inherit}
+.rest-week button.rest{background:#1f2740;color:var(--ink);outline:1px dashed #93c5fd}
+.rest-week span.unmarked,.rest-week button.unmarked{background:#0e1426;color:var(--mut);opacity:.8}
+.rest-week .today{outline:2px solid var(--acc2)}
+.rest-actions{margin-top:8px}
+.rest-hint{font-size:12px}
+.report-actions{margin-top:12px}
+.report-text{margin-top:8px;font-size:13px;white-space:pre}
+
+body.has-pending .undo-toast{bottom:calc(124px + env(safe-area-inset-bottom))}
+body.has-toast{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
+body.has-pending{padding-bottom:calc(130px + env(safe-area-inset-bottom))}
+body.has-pending.has-toast{padding-bottom:calc(200px + env(safe-area-inset-bottom))}

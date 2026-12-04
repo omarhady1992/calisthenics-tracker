@@ -30,3 +30,11 @@ Data stays in the private `fitness-data` repo. The `data.py` CLI there (and the 
 - **History** is grouped by day with that day's protein/kcal, has a search box, shows 14 days at a time, and tucks long workout notes under "Notes".
 - Exercise names in the workout form wrap instead of being cut off.
 - All changes are display-only or form helpers: the data.json schema is unchanged.
+
+## Update 2026-12-04 (v2)
+- **One-tap food logging**: tapping a favourite, preset or recent food logs it right away for the selected date (the × multiplier applies). An **Undo** toast appears for 10 seconds. Switch to "Fills the form" if you prefer to edit before saving.
+- **Per-set kg**: each set in the workout form has an optional dashed "+kg" box, stored as `weight_kg` on that set. Personal bests and the exercise progress chart use it; older entries with "+15 kg" in the exercise name still work.
+- **Offline queue**: if a save can't reach GitHub, it is stored on the device and a "waiting to sync" bar appears. Queued changes sync automatically when you're back online, when the app returns to the foreground, or with "Sync now". Each change carries an id that is written to `data.json` (`syncLog`), so a retry never creates duplicates.
+- **Rest days**: rest is now explicit. Tap a past day in the Rest days card (or "Mark today as rest day") to mark it; days you don't mark show as "not marked" and are not counted as rest. Stored in a new optional `restDays` array.
+- **Share / copy weekly report**: "Share report" opens the iPhone share sheet (Web Share API); "Copy as text" copies a plain-text version.
+- Fix: workouts saved from the app store a mirror of `exercises[]` in an optional top-level `sets[]`; charts no longer count those sets twice.
