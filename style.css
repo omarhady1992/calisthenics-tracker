@@ -93,3 +93,45 @@ h4{font-size:13px}
 .timer-pane{margin-top:4px}
 #tmLogNote{color:var(--acc);min-height:1em}
 #goMidday{width:100%}
+
+/* Upgrade 2026-12-04: personal bests, 14-day nutrition, repeat session, recent foods, grouped history, collapsible timers */
+.timers-summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;list-style:none}
+.timers-summary::-webkit-details-marker{display:none}
+.timers-summary h2{margin:0}
+.timers-summary::after{content:'▾';color:var(--mut);font-size:16px;margin-left:6px}
+details[open] > .timers-summary::after{content:'▴'}
+.timers-hint{margin-left:auto;font-size:12px}
+details[open] > .timers-summary{margin-bottom:6px}
+.pb-list{display:grid;gap:0}
+.pb-row{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line)}
+.pb-row:last-child{border-bottom:0}
+.pb-name{font-weight:600;font-size:14px}
+.pb-val{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pb-date{font-size:12px;white-space:nowrap;min-width:48px;text-align:right}
+.pb-badge{display:inline-block;font-size:10px;font-weight:700;color:#04210f;background:var(--acc);border-radius:6px;padding:1px 5px;vertical-align:middle;margin-left:4px}
+.small-btn{margin-top:8px;padding:7px 12px;font-size:13px}
+.nutri-summary{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 10px}
+.nutri-summary > div{background:#0e1426;border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:1px}
+.nutri-summary b{font-size:20px}
+#nutriCard h4{margin:10px 0 2px;color:var(--mut)}
+.repeat-row{display:grid;gap:2px}
+.repeat-row button{justify-self:start}
+.chip.recent{border-style:dashed}
+#hSearch{margin:4px 0 6px}
+.day-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;padding:12px 0 4px;border-bottom:1px solid var(--line);margin-top:4px}
+.day-head b{font-size:15px}
+details.note{margin-top:4px}
+details.note summary{font-size:12px;color:var(--mut);font-weight:500}
+.note-body{white-space:pre-wrap;margin-top:4px}
+#dStreak{line-height:1.35}
+.chips.hscroll{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:6px;scrollbar-width:thin}
+.chips.hscroll .chip{flex:none;max-width:260px;white-space:normal;text-align:left}
+#hFilter{flex-wrap:nowrap;overflow-x:auto}
+#hFilter .chip{flex:none}
+textarea.ex-name{resize:none;overflow:hidden;font-weight:600;line-height:1.3;min-height:44px}
+@supports (field-sizing: content) { textarea.ex-name{field-sizing:content} }
+ul.pb-week{margin:4px 0 0;padding-left:18px}
+ul.pb-week li{margin:2px 0}
+.pb-was{opacity:.8}
+.pb-val{text-align:right}
+.pb-load{display:block;font-size:11px;font-weight:500}

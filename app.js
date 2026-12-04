@@ -127,6 +127,7 @@
   });
   if ($('goMidday')) $('goMidday').addEventListener('click', () => {
     show('workout');
+    if ($('timersCard') && $('timersCard').tagName === 'DETAILS') $('timersCard').open = true;
     if (window.Timers && window.Timers.setMode) window.Timers.setMode('midday');
     else if (window._timers && window._timers.setMode) window._timers.setMode('midday');
   });
@@ -147,12 +148,17 @@
     const div = document.createElement('div'); div.className = 'ex';
     const p = ex.plan;
     div.innerHTML =
-      '<div class="ex-head"><input class="ex-name" placeholder="Exercise name" value="' + esc(ex.name) + '">' +
+      '<div class="ex-head"><textarea class="ex-name" rows="1" placeholder="Exercise name">' + esc(ex.name) + '</textarea>' +
       '<select class="ex-type"><option value="reps">reps</option><option value="seconds">sec</option></select>' +
       '<button type="button" class="x" title="Remove exercise">✕</button></div>' +
       (p ? '<div class="ex-meta">Target: ' + p.sets + ' × ' + (p.target != null ? (p.low ? p.low + '–' : '') + p.target + (p.type === 'seconds' ? 's' : '') : (p.note || 'max')) + (p.perSide ? ' per side' : '') + (p.note && p.target != null ? ' · ' + esc(p.note) : '') + '</div>' : '') +
       '<div class="sets"></div><div class="ex-btns"><button type="button" class="ghost add-set">+ set</button><button type="button" class="ghost rm-set">− set</button></div>';
     div.querySelector('.ex-type').value = ex.type;
+    const nameEl = div.querySelector('.ex-name');
+    const fitName = () => { nameEl.style.height = 'auto'; nameEl.style.height = (nameEl.scrollHeight + 2) + 'px'; };
+    nameEl.addEventListener('input', fitName);
+    requestAnimationFrame(fitName);
+    if (window.ResizeObserver) { let w = -1; new ResizeObserver(() => { if (nameEl.clientWidth !== w) { w = nameEl.clientWidth; fitName(); } }).observe(nameEl); }
     const setsEl = div.querySelector('.sets');
     const last = lastSetsFor(ex.name);
     const addSet = (val, idx) => {
@@ -211,6 +217,7 @@
     editing.workout = null; $('wTitle').textContent = 'Log workout'; $('wCancel').hidden = true;
     $('wDate').value = L.todayLocal(); daySel.value = suggestDay(); prefill(daySel.value);
     $('wRpe').value = ''; $('wNotes').value = '';
+    updateRepeatRow();
   }
   $('wCancel').addEventListener('click', resetWorkout);
   $('wForm').addEventListener('submit', async ev => {
@@ -233,12 +240,43 @@
       wrap.appendChild(exBlock({ name: e.name, type: L.setUnit(e.sets) === 's' ? 'seconds' : 'reps', sets: (e.sets || []).map(L.setValue), plan: pe ? Object.assign({ emom: !!planDay.emom }, pe) : null }));
     });
     $('wDur').value = w.durationMin || ''; $('wRpe').value = w.rpe || ''; $('wNotes').value = w.notes || '';
+    updateRepeatRow();
   }
   function suggestDay() {
     const ws = L.weekStart(L.todayLocal());
     const done = new Set(data.workouts.filter(w => w.date >= ws).map(w => w.day));
     return ['Day 1 Pull', 'Day 2 Push', 'Day 3 Legs', 'Day 4 EMOM', 'Day 5 Skills'].find(d => !done.has(d)) || 'Day 1 Pull';
   }
+
+  // ---------- repeat last session of the same plan day ----------
+  function updateRepeatRow() {
+    const row = $('wRepeatRow'); if (!row) return;
+    const day = daySel.value;
+    const prev = editing.workout ? null : L.previousSession(data, day, $('wDate').value || L.todayLocal());
+    row.hidden = !prev;
+    if (prev) {
+      $('wRepeatDay').textContent = day + ' (' + L.shortDate(prev.date) + ')';
+      $('wRepeatNote').textContent = 'Loads the exercises and sets you logged last time, so you only change what improved.';
+    }
+  }
+  function repeatLastSession() {
+    const day = daySel.value;
+    const prev = L.previousSession(data, day, $('wDate').value || L.todayLocal(), editing.workout);
+    if (!prev) { msg('wMsg', 'No earlier ' + day + ' session found.', 'err'); return; }
+    const filled = [...$('wExercises').querySelectorAll('.set input')].some(i => i.value !== '');
+    if (filled && !confirm('Replace the exercises and sets currently on the form with your ' + L.shortDate(prev.date) + ' session?')) return;
+    const wrap = $('wExercises'); wrap.innerHTML = '';
+    const planDay = L.PLAN[day] || { exercises: [] };
+    prev.exercises.forEach(e => {
+      const pe = planDay.exercises.find(x => x.name === e.name);
+      const sets = (e.sets || []).map(L.setValue);
+      wrap.appendChild(exBlock({ name: e.name, type: L.setUnit(e.sets) === 's' ? 'seconds' : 'reps', sets: sets.length ? sets : [null], plan: pe ? Object.assign({ emom: !!planDay.emom }, pe) : null }));
+    });
+    msg('wMsg', 'Loaded ' + day + ' from ' + L.shortDate(prev.date) + '. Adjust any set, then save.', 'ok');
+  }
+  $('wRepeat').addEventListener('click', repeatLastSession);
+  daySel.addEventListener('change', updateRepeatRow);
+  $('wDate').addEventListener('change', updateRepeatRow);
 
   // ---------- food form ----------
   L.MEALS.forEach(m => $('fMeal').add(new Option(m, m)));
@@ -297,6 +335,29 @@
     $('fDayTitle').textContent = (d === L.todayLocal() ? 'Today' : d) + ': ' + t.proteinG + ' / ' + s.proteinTargetG + ' g protein · ' + t.kcal + ' kcal';
     $('fDayList').innerHTML = t.items.length ? '' : '<p class="muted">Nothing logged for this day yet.</p>';
     t.items.forEach(f => $('fDayList').appendChild(itemRow(f.meal + ': ' + f.description, f.proteinG + ' g protein · ' + f.kcal + ' kcal', () => editFood(f), () => del('food', f))));
+  }
+
+  // ---------- recent foods (one tap fills the food form) ----------
+  function renderRecentFoods() {
+    const box = $('fRecent'); if (!box) return;
+    const list = L.recentFoods(data, 8);
+    box.innerHTML = '';
+    $('fRecentLbl').hidden = !list.length; box.hidden = !list.length;
+    list.forEach(f => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'chip recent';
+      const short = f.description.length > 34 ? f.description.slice(0, 32).trim() + '…' : f.description;
+      b.textContent = short + ' · ' + f.proteinG + 'g / ' + f.kcal + ' kcal';
+      b.title = f.description + ' — ' + f.proteinG + ' g protein, ' + f.kcal + ' kcal (logged ' + f.date + ')';
+      b.onclick = () => {
+        const m = Number($('fMult').value) || 1;
+        $('fDesc').value = m === 1 ? f.description : (m + ' × ' + f.description);
+        $('fProt').value = L.round1(f.proteinG * m);
+        $('fKcal').value = Math.round(f.kcal * m);
+        const meal = L.MEALS.find(x => x.toLowerCase() === String(f.meal || '').toLowerCase());
+        if (meal && !editing.food) $('fMeal').value = meal;
+      };
+      box.appendChild(b);
+    });
   }
 
   // ---------- weight form ----------
@@ -399,19 +460,64 @@
     if (!confirm('Delete this ' + (kind === 'workouts' ? 'workout' : kind === 'food' ? 'food entry' : kind === 'activities' ? 'activity' : 'weigh-in') + ' (' + entry.date + ')?')) return;
     mutate(d => { removeEntry(d[kind], entry); }, 'Delete ' + kind + ' entry ' + entry.date);
   }
-  function renderHistory() {
-    const items = [];
-    if (hFilter === 'all' || hFilter === 'workouts') data.workouts.forEach(w => items.push({ date: w.date, k: 0, row: () => itemRow(w.date + ' · ' + w.day,
-      (w.exercises || []).map(e => e.name + ' ' + (e.sets || []).map(L.setValue).join('/') + (L.setUnit(e.sets) === 's' ? 's' : '')).join(' · ') + (w.durationMin ? ' · ' + w.durationMin + ' min' : '') + (w.rpe ? ' · RPE ' + w.rpe : '') + (w.notes ? ' · "' + w.notes + '"' : ''),
-      () => editWorkout(w), () => del('workouts', w)) }));
-    if (hFilter === 'all' || hFilter === 'food') data.food.forEach(f => items.push({ date: f.date, k: 1, row: () => itemRow(f.date + ' · ' + f.meal + ': ' + f.description, f.proteinG + ' g protein · ' + f.kcal + ' kcal', () => editFood(f), () => del('food', f)) }));
-    if (hFilter === 'all' || hFilter === 'weight') data.weight.forEach(k => items.push({ date: k.date, k: 2, row: () => itemRow(k.date + ' · ' + k.kg + ' kg', (L.weightSource(k) === 'clinic' ? 'Camp clinic' : 'Home') + (k.notes ? ' · ' + k.notes : ''), () => editWeight(k), () => del('weight', k)) }));
-    if (hFilter === 'all' || hFilter === 'activities') (data.activities || []).forEach(a => items.push({ date: a.date, k: 3, row: () => itemRow(a.date + ' · ' + a.type, (a.minutes || 0) + ' min · ' + (a.intensity || 'mod') + ' · ' + L.estimateActivityKcal(a, data) + ' kcal', () => editActivity(a), () => del('activities', a)) }));
-    items.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.k - b.k));
-    const list = $('hList'); list.innerHTML = items.length ? '' : '<p class="muted">Nothing logged yet.</p>';
-    items.slice(0, 300).forEach(i => list.appendChild(i.row()));
-    if (items.length > 300) list.insertAdjacentHTML('beforeend', '<p class="muted">Showing latest 300 of ' + items.length + '. Export JSON for the full history.</p>');
+  // ---------- history (grouped by day, searchable, paged) ----------
+  const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  let hDaysShown = 14;
+  const mealLabel = m => { const x = L.MEALS.find(y => y.toLowerCase() === String(m || '').trim().toLowerCase()); return x || m || ''; };
+  function dayHeading(date) {
+    const dow = DOW[new Date(date + 'T00:00:00Z').getUTCDay()];
+    return (date === L.todayLocal() ? 'Today · ' : '') + dow + ' ' + L.shortDate(date);
   }
+  function setsText(sets) {
+    return (sets || []).map(s => L.setValue(s) + (typeof s.seconds === 'number' && s.reps == null ? 's' : '')).join('/');
+  }
+  function workoutRow(w) {
+    const d = document.createElement('div'); d.className = 'item';
+    const exs = (w.exercises || []).length ? w.exercises : L.workoutExercises(w);
+    const fromNotes = !(w.exercises || []).length && exs.length;
+    const exLine = exs.map(e => e.name + ' ' + setsText(e.sets)).join(' · ');
+    const meta = (w.durationMin ? w.durationMin + ' min' : '') + (w.rpe ? (w.durationMin ? ' · ' : '') + 'RPE ' + w.rpe : '');
+    d.innerHTML = '<div><div class="t">🏋️ ' + esc(w.day) + (meta ? ' <span class="muted">· ' + esc(meta) + '</span>' : '') + '</div>' +
+      (exLine ? '<div class="s">' + esc(exLine) + (fromNotes ? ' <span class="muted">(from notes)</span>' : '') + '</div>' : '') +
+      (w.notes ? '<details class="note"><summary>Notes</summary><div class="s note-body">' + esc(w.notes) + '</div></details>' : '') +
+      '</div><div class="acts"><button type="button" title="Edit">✏️</button><button type="button" title="Delete">🗑</button></div>';
+    const [e, x] = d.querySelectorAll('.acts button'); e.onclick = () => editWorkout(w); x.onclick = () => del('workouts', w);
+    return d;
+  }
+  function renderHistory() {
+    const q = ($('hSearch') && $('hSearch').value || '').trim().toLowerCase();
+    const items = [];
+    if (hFilter === 'all' || hFilter === 'workouts') data.workouts.forEach(w => items.push({ date: w.date, k: 0,
+      text: [w.day, w.notes].concat((w.exercises || []).map(e => e.name)).join(' '), row: () => workoutRow(w) }));
+    if (hFilter === 'all' || hFilter === 'food') data.food.forEach(f => items.push({ date: f.date, k: 1,
+      text: (f.meal || '') + ' ' + (f.description || ''), row: () => itemRow('🍗 ' + mealLabel(f.meal) + ': ' + f.description, f.proteinG + ' g protein · ' + f.kcal + ' kcal', () => editFood(f), () => del('food', f)) }));
+    if (hFilter === 'all' || hFilter === 'weight') data.weight.forEach(k => items.push({ date: k.date, k: 2,
+      text: 'weight ' + k.kg + ' ' + (k.notes || ''), row: () => itemRow('⚖️ ' + k.kg + ' kg', (L.weightSource(k) === 'clinic' ? 'Camp clinic' : 'Home') + (k.notes ? ' · ' + k.notes : ''), () => editWeight(k), () => del('weight', k)) }));
+    if (hFilter === 'all' || hFilter === 'activities') (data.activities || []).forEach(a => items.push({ date: a.date, k: 3,
+      text: 'activity ' + (a.type || ''), row: () => itemRow('🏃 ' + a.type, (a.minutes || 0) + ' min · ' + (a.intensity || 'mod') + ' · ' + L.estimateActivityKcal(a, data) + ' kcal', () => editActivity(a), () => del('activities', a)) }));
+    const shown = q ? items.filter(i => (i.text + ' ' + i.date).toLowerCase().indexOf(q) >= 0) : items;
+    shown.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.k - b.k));
+    const dates = Array.from(new Set(shown.map(i => i.date)));
+    const visibleDates = q ? dates : dates.slice(0, hDaysShown);
+    const list = $('hList'); list.innerHTML = shown.length ? '' : '<p class="muted">' + (q ? 'No matches for “' + esc(q) + '”.' : 'Nothing logged yet.') + '</p>';
+    const st = data.settings;
+    visibleDates.forEach(date => {
+      const head = document.createElement('div'); head.className = 'day-head';
+      const t = L.dayTotals(data, date);
+      const bits = [];
+      if (t.items.length) bits.push(t.proteinG + '/' + st.proteinTargetG + ' g protein · ' + t.kcal + ' kcal');
+      head.innerHTML = '<b>' + esc(dayHeading(date)) + '</b>' + (bits.length ? '<span class="muted">' + esc(bits.join(' · ')) + '</span>' : '');
+      list.appendChild(head);
+      shown.filter(i => i.date === date).forEach(i => list.appendChild(i.row()));
+    });
+    const more = $('hMore');
+    const hidden = dates.length - visibleDates.length;
+    more.hidden = !(hidden > 0);
+    more.textContent = 'Show older entries (' + hidden + ' more day' + (hidden === 1 ? '' : 's') + ')';
+    if (q && shown.length) list.insertAdjacentHTML('afterbegin', '<p class="muted">' + shown.length + ' match' + (shown.length === 1 ? '' : 'es') + ' on ' + dates.length + ' day' + (dates.length === 1 ? '' : 's') + '.</p>');
+  }
+  $('hMore').addEventListener('click', () => { hDaysShown += 14; renderHistory(); });
+  $('hSearch').addEventListener('input', renderHistory);
 
   // ---------- dashboard ----------
   function chart(key, canvasId, config) {
@@ -477,6 +583,8 @@
     $('dStreak').textContent = '🔥 ' + L.weekStreak(data, today) + ' wk streak · ' + L.logStreak(data, today) + ' day log streak · ' + L.proteinStreak(data, today) + ' day protein streak';
 
     renderRest();
+    renderPBs();
+    renderNutritionTrend();
 
     const next = suggestDay(), doneToday = data.workouts.some(w => w.date === today && /^Day\s\d/.test(w.day || ''));
     const plan = L.PLAN[next] || { exercises: [] };
@@ -520,19 +628,45 @@
     chart('wk', 'cWeeks', { type: 'bar', data: { labels: wpw.map(x => x.weekStart.slice(5)), datasets: [{ label: 'Sessions', data: wpw.map(x => x.count), backgroundColor: wpw.map(x => x.count >= L.PLANNED_PER_WEEK ? '#22c55e' : '#3b82f6') }] },
       options: { plugins: { legend: { display: false } }, scales: { x: gridOpts, y: Object.assign({ beginAtZero: true, suggestedMax: 5, ticks: { stepSize: 1, color: '#8b95ad' } }, { grid: gridOpts.grid }) } } });
 
-    const sel = $('exSel'), names = L.exerciseNames(data), cur = sel.value;
+    const sel = $('exSel'), names = L.exerciseBaseNames(data), cur = sel.value;
     sel.innerHTML = names.length ? names.map(n => '<option>' + esc(n) + '</option>').join('') : '<option value="">No workouts yet</option>';
     if (names.indexOf(cur) >= 0) sel.value = cur;
     renderExChart();
   }
   function renderExChart() {
-    const name = $('exSel').value, p = name ? L.exerciseProgress(data, name) : [];
+    const name = $('exSel').value, p = name ? L.exerciseTrend(data, name) : [];
     const unit = p.length ? p[0].unit : 'reps';
     $('cExEmpty').textContent = p.length ? '' : 'Log workouts to see progress per exercise.';
-    chart('ex', 'cEx', { type: 'line', data: { labels: p.map(x => x.date.slice(5)), datasets: [
-      { label: 'Best set (' + unit + ')', data: p.map(x => x.best), borderColor: '#f59e0b', backgroundColor: '#f59e0b', tension: 0.2 },
-      { label: 'Total (' + unit + ')', data: p.map(x => x.total), borderColor: '#22c55e', backgroundColor: '#22c55e', tension: 0.2 }] },
-      options: { plugins: { legend: { labels: { color: '#e8ecf5' } } }, scales: { x: gridOpts, y: Object.assign({ beginAtZero: true }, gridOpts) } } });
+    // Mark sessions that set a new best (first session is the baseline, not a PR).
+    let runBest = -1;
+    const ptColors = p.map((x, i) => { const pr = i > 0 && x.best > runBest; runBest = Math.max(runBest, x.best); return pr ? '#ef4444' : '#f59e0b'; });
+    const ptRadius = p.map((x, i) => (ptColors[i] === '#ef4444' ? 6 : 3));
+    const datasets = [
+      { label: 'Best set (' + unit + ')', data: p.map(x => x.best), borderColor: '#f59e0b', backgroundColor: '#f59e0b', tension: 0.2, pointBackgroundColor: ptColors, pointBorderColor: ptColors, pointRadius: ptRadius },
+      { label: 'Total (' + unit + ')', data: p.map(x => x.total), borderColor: '#22c55e', backgroundColor: '#22c55e', tension: 0.2, pointRadius: 2 }
+    ];
+    const hasLoad = p.some(x => x.loadKg != null);
+    if (hasLoad) datasets.push({ label: 'Added load (kg)', data: p.map(x => x.loadKg != null ? x.loadKg : 0), borderColor: '#a78bfa', backgroundColor: '#a78bfa', borderDash: [4, 3], tension: 0, pointRadius: 3, yAxisID: 'yLoad', stepped: true });
+    const scales = { x: gridOpts, y: Object.assign({ beginAtZero: true }, gridOpts) };
+    if (hasLoad) scales.yLoad = { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { color: '#a78bfa' }, title: { display: true, text: 'kg', color: '#a78bfa' } };
+    chart('ex', 'cEx', { type: 'line', data: { labels: p.map(x => x.date.slice(5)), datasets },
+      options: { plugins: { legend: { labels: { color: '#e8ecf5', boxWidth: 10, font: { size: 10 } } } }, scales } });
+    // Summary line: first → latest best, all-time best
+    const info = $('cExInfo');
+    if (p.length) {
+      const first = p[0], last = p[p.length - 1];
+      const bestIdx = p.reduce((bi, x, i) => (x.best > p[bi].best ? i : bi), 0);
+      const u = unit === 's' ? ' s' : '';
+      let txt = p.length > 1
+        ? 'Best set: ' + first.best + u + ' (' + L.shortDate(first.date) + ') → ' + last.best + u + ' (' + L.shortDate(last.date) + '). All-time best ' + p[bestIdx].best + u + ' on ' + L.shortDate(p[bestIdx].date) + '.'
+        : 'One session so far: best set ' + first.best + u + ' (' + L.shortDate(first.date) + ').';
+      if (hasLoad) {
+        const loads = p.filter(x => x.loadKg != null);
+        txt += ' Added load up to +' + Math.max.apply(null, loads.map(x => x.loadKg)) + ' kg.';
+      }
+      if (ptColors.indexOf('#ef4444') >= 0) txt += ' Red dots = new best.';
+      info.textContent = txt;
+    } else info.textContent = '';
   }
   $('exSel').addEventListener('change', renderExChart);
 
@@ -560,11 +694,62 @@
   $('rPrev').addEventListener('click', () => { $('rDate').value = L.addDays(L.weekStart($('rDate').value || L.todayLocal()), -7); renderReport(); });
   $('rNext').addEventListener('click', () => { $('rDate').value = L.addDays(L.weekStart($('rDate').value || L.todayLocal()), 7); renderReport(); });
 
+  // ---------- insights: personal bests, 14-day nutrition, exercise trend ----------
+  const fmtVal = (v, unit) => v + (unit === 's' ? ' s' : '');
+  let pbShowAll = false;
+  function renderPBs() {
+    const today = L.todayLocal();
+    const all = L.personalBests(data, today);
+    const week = all.filter(x => x.newThisWeek || x.newLoadThisWeek);
+    const weekItems = [];
+    week.forEach(x => {
+      if (x.newThisWeek) weekItems.push('<li>' + esc(x.name) + ': <b>' + fmtVal(x.best, x.unit) + '</b>' + (x.previousBest != null ? ' <span class="pb-was">(was ' + fmtVal(x.previousBest, x.unit) + ')</span>' : '') + '</li>');
+      if (x.newLoadThisWeek) weekItems.push('<li>' + esc(x.name) + ': <b>+' + x.bestLoadKg + ' kg</b> added load</li>');
+    });
+    $('pbWeek').innerHTML = weekItems.length ? '<div class="ok-banner"><b>🎉 New this week</b><ul class="pb-week">' + weekItems.join('') + '</ul></div>' : '';
+    const regular = all.filter(x => x.sessions >= 2);
+    const list = pbShowAll ? all : regular.slice(0, 8);
+    $('pbList').innerHTML = list.length ? list.map(x =>
+      '<div class="pb-row"><div class="pb-name">' + esc(x.name) + (x.newThisWeek || x.newLoadThisWeek ? ' <span class="pb-badge">NEW</span>' : '') + '</div>' +
+      '<div class="pb-val">' + fmtVal(x.best, x.unit) + (x.bestLoadKg != null ? '<small class="muted pb-load">+' + x.bestLoadKg + ' kg' + (x.loadDate && x.loadDate !== x.bestDate ? ' · ' + esc(L.shortDate(x.loadDate)) : '') + '</small>' : '') + '</div>' +
+      '<div class="pb-date muted">' + esc(L.shortDate(x.bestDate)) + '</div></div>'
+    ).join('') : '<p class="muted">Log a few workouts to see your best sets.</p>';
+    const more = $('pbMore');
+    more.hidden = !(all.length > list.length || pbShowAll);
+    more.textContent = pbShowAll ? 'Show fewer' : 'Show all ' + all.length + ' exercises';
+  }
+  $('pbMore').addEventListener('click', () => { pbShowAll = !pbShowAll; renderPBs(); });
+
+  const targetLine = (label, value, n, color) => ({
+    type: 'line', label, data: new Array(n).fill(value), borderColor: color, backgroundColor: color,
+    borderDash: [5, 4], borderWidth: 2, pointRadius: 0, tension: 0
+  });
+  function renderNutritionTrend() {
+    const t = L.nutritionTrend(data, L.todayLocal(), 14);
+    const labels = t.days.map(x => x.date.slice(5));
+    const pColor = x => !x.logged ? 'rgba(0,0,0,0)' : x.proteinHit ? '#22c55e' : '#3b82f6';
+    const kColor = x => !x.logged ? 'rgba(0,0,0,0)' : x.kcalStatus === 'in-range' ? '#22c55e' : x.kcalStatus === 'over' ? '#f59e0b' : '#3b82f6';
+    $('nutriSummary').innerHTML = t.loggedDays
+      ? '<div><span class="muted">Avg protein</span><b>' + t.avgProteinG + ' g</b><span class="muted">target ' + t.proteinTarget + ' g · hit ' + t.proteinDaysHit + '/' + t.loggedDays + ' days</span></div>' +
+        '<div><span class="muted">Avg calories</span><b>' + t.avgKcal + '</b><span class="muted">target ' + t.kcalMin + '–' + t.kcalMax + ' · in range ' + t.kcalDaysInRange + '/' + t.loggedDays + ' days</span></div>'
+      : '<p class="muted">No food logged in the last 14 days.</p>';
+    const baseOpts = { responsive: true, plugins: { legend: { labels: { color: '#e8ecf5', boxWidth: 10, font: { size: 10 } } } }, scales: { x: gridOpts, y: Object.assign({ beginAtZero: true }, gridOpts) } };
+    chart('p14', 'cProt14', { type: 'bar', data: { labels, datasets: [
+      { label: 'Protein (g)', data: t.days.map(x => x.logged ? x.proteinG : null), backgroundColor: t.days.map(pColor) },
+      targetLine('Target ' + t.proteinTarget + ' g', t.proteinTarget, labels.length, '#86efac')
+    ] }, options: baseOpts });
+    chart('k14', 'cKcal14', { type: 'bar', data: { labels, datasets: [
+      { label: 'kcal (green = in range)', data: t.days.map(x => x.logged ? x.kcal : null), backgroundColor: t.days.map(kColor) },
+      targetLine('Min ' + t.kcalMin, t.kcalMin, labels.length, '#86efac'),
+      targetLine('Max ' + t.kcalMax, t.kcalMax, labels.length, '#fcd34d')
+    ] }, options: baseOpts });
+  }
+
   // ---------- render all ----------
   function renderAll() {
     const s = data.settings;
     $('sProt').value = s.proteinTargetG; $('sKmin').value = s.kcalTargetMin; $('sKmax').value = s.kcalTargetMax; $('sHeight').value = s.heightCm;
-    renderFavourites(); renderHistory(); renderFoodDay(); renderReport();
+    renderFavourites(); renderRecentFoods(); renderHistory(); renderFoodDay(); renderReport(); updateRepeatRow();
     if (!$('v-dash').hidden) renderDash();
   }
 

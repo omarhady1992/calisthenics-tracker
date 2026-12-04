@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#111827">
 <meta name="robots" content="noindex">
 <title>Calisthenics Tracker</title>
-<link rel="stylesheet" href="style.css?v=20261129b">
+<link rel="stylesheet" href="style.css?v=20261204a">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💪</text></svg>">
 </head>
 <body>
@@ -73,6 +73,19 @@
       <button type="button" class="ghost" id="goMidday" style="margin-top:8px">Start midday posture + core</button>
     </div>
     <div class="card" id="nextUp"></div>
+    <div class="card" id="pbCard">
+      <h3>🏆 Personal bests</h3>
+      <div id="pbWeek"></div>
+      <div id="pbList" class="pb-list"></div>
+      <button type="button" class="ghost small-btn" id="pbMore" hidden>Show all</button>
+    </div>
+    <div class="card" id="nutriCard">
+      <h3>🍗 Last 14 days: protein &amp; calories vs target</h3>
+      <div class="nutri-summary" id="nutriSummary"></div>
+      <h4>Protein (g)</h4><canvas id="cProt14" height="150"></canvas>
+      <h4>Calories (kcal)</h4><canvas id="cKcal14" height="150"></canvas>
+      <p class="muted">Averages use only days with food logged. Today is still in progress until you finish logging.</p>
+    </div>
     <div class="card"><h3>Weight trend</h3><p class="muted">Home and camp-clinic weigh-ins are plotted separately and never mixed into one average.</p><canvas id="cWeight" height="200"></canvas><p class="muted" id="cWeightEmpty"></p></div>
     <div class="card"><h3>Progression</h3>
       <div class="prog-grid">
@@ -83,13 +96,13 @@
       </div>
     </div>
     <div class="card"><h3>Workouts per week</h3><canvas id="cWeeks" height="180"></canvas></div>
-    <div class="card"><h3>Exercise progress</h3><select id="exSel"></select><canvas id="cEx" height="200"></canvas><p class="muted" id="cExEmpty"></p></div>
+    <div class="card"><h3>Exercise progress</h3><select id="exSel"></select><p class="muted" id="cExInfo"></p><canvas id="cEx" height="200"></canvas><p class="muted" id="cExEmpty"></p></div>
   </section>
 
   <!-- Workout -->
   <section id="v-workout" class="view" hidden>
-    <div class="card emom-card" id="timersCard">
-      <h2>Timers</h2>
+    <details class="card emom-card" id="timersCard">
+      <summary class="timers-summary"><h2>⏱ Timers</h2><span class="muted timers-hint">EMOM · holds · rest · midday</span></summary>
       <div class="chips timer-modes" id="timerModes">
         <button type="button" class="chip on" data-mode="emom">EMOM</button>
         <button type="button" class="chip" data-mode="hold">Hold</button>
@@ -170,7 +183,7 @@
         </div>
       </div>
       <p class="muted">Keep the screen on and the ringer up. iPhone silent mode can mute the beeps.</p>
-    </div>
+    </details>
     <form id="wForm" class="card grid">
       <h2 id="wTitle">Log workout</h2>
       <div class="row">
@@ -178,6 +191,10 @@
         <label>Plan day<select id="wDay"></select></label>
       </div>
       <div id="wPlanNote" class="muted"></div>
+      <div class="repeat-row" id="wRepeatRow" hidden>
+        <button type="button" class="ghost" id="wRepeat">↻ Start from last <span id="wRepeatDay"></span></button>
+        <p class="muted" id="wRepeatNote"></p>
+      </div>
       <div id="wExercises"></div>
       <button type="button" class="ghost" id="wAddEx">+ Add exercise</button>
       <div class="row">
@@ -207,6 +224,8 @@
       <div class="presets">
         <div id="fPresets" class="chips"></div>
       </div>
+      <p class="muted" style="margin:0" id="fRecentLbl">Recent foods</p>
+      <div class="chips hscroll" id="fRecent"></div>
       <label>Description<input id="fDesc" required placeholder="e.g. chicken, rice and salad"></label>
       <div class="row">
         <label>Protein (g)<input type="number" id="fProt" min="0" step="0.1" required inputmode="decimal"></label>
@@ -276,7 +295,9 @@
       <div class="chips" id="hFilter">
         <button class="chip on" data-k="all">All</button><button class="chip" data-k="workouts">Workouts</button><button class="chip" data-k="food">Food</button><button class="chip" data-k="weight">Weight</button><button class="chip" data-k="activities">Activity</button>
       </div>
+      <input type="search" id="hSearch" placeholder="Search history (e.g. chicken, dips)" autocomplete="off" enterkeyhint="search">
       <div id="hList"></div>
+      <button type="button" class="ghost" id="hMore" hidden style="width:100%;margin-top:10px">Show older entries</button>
     </div>
   </section>
 
@@ -321,10 +342,10 @@
 </nav>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-<script src="logic.js?v=20261129b"></script>
-<script src="timer-engine.js?v=20261129b"></script>
-<script src="emom.js?v=20261129b"></script>
-<script src="timers.js?v=20261129b"></script>
-<script src="app.js?v=20261129b"></script>
+<script src="logic.js?v=20261204a"></script>
+<script src="timer-engine.js?v=20261204a"></script>
+<script src="emom.js?v=20261204a"></script>
+<script src="timers.js?v=20261204a"></script>
+<script src="app.js?v=20261204a"></script>
 </body>
 </html>

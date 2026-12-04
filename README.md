@@ -19,3 +19,14 @@ Repository access: *Only select repositories* → `fitness-data` → Permissions
 - Food favourites (usual breakfast, Zero bar, egg, 200 g cottage cheese) and an extra-activity log.
 
 Data stays in the private `fitness-data` repo. The `data.py` CLI there (and the trainer-bot copy) can log the new optional fields.
+
+## Update 2026-12-04
+- **Personal bests** card on Home: best set per exercise (left/right logged separately are merged for display only), "New this week" list, and added load (+kg written in the exercise name).
+- **Last 14 days: protein & calories vs target** charts with averages and days on target.
+- **Exercise progress** picker groups L/R and +kg variants; red dots mark new bests; added load gets its own axis.
+- **Start from last session**: on the workout form, load the exercises and sets from your previous session of the same plan day, then adjust.
+- **Recent foods** chips (horizontal scroll) fill the food form with a recently logged meal.
+- **Timers** on the Workout tab are collapsed by default so the log form is at the top; "Start midday posture + core" opens them.
+- **History** is grouped by day with that day's protein/kcal, has a search box, shows 14 days at a time, and tucks long workout notes under "Notes".
+- Exercise names in the workout form wrap instead of being cut off.
+- All changes are display-only or form helpers: the data.json schema is unchanged.

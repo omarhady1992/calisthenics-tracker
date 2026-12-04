@@ -748,6 +748,158 @@
     };
   }
 
+  // ---------- Insights (display-only; never written back to data) ----------
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function shortDate(s) {
+    if (!isDate(s)) return String(s || '');
+    return MONTHS[Number(s.slice(5, 7)) - 1] + ' ' + Number(s.slice(8, 10));
+  }
+
+  // Side markers only: (L), (R), (left), (right). Anything else in brackets is kept,
+  // so "Assisted pistol squats (more assistance) (L)" stays distinct from "Assisted pistol squats".
+  function baseExerciseName(name) {
+    const raw = String(name || '').trim();
+    const stripped = raw.replace(/\s*\(\s*(l|r|left|right)\s*\)\s*$/i, '').trim();
+    return canonicalExercise(stripped || raw);
+  }
+
+  function setUnitOf(s) {
+    if (!s) return null;
+    if (typeof s.seconds === 'number' && s.reps == null) return 's';
+    if (typeof s.reps === 'number') return 'reps';
+    return null;
+  }
+
+  // Split +N kg written in the exercise name into a load, so "+10 kg" and "+15 kg" share one chart.
+  function splitLoad(name) {
+    const m = /^(.*?)\s*\+\s*(\d+(?:\.\d+)?)\s*kg\b\s*(.*)$/i.exec(String(name || ''));
+    if (!m) return { name: String(name || '').trim(), loadKg: null };
+    const rest = (m[1] + ' ' + m[3]).replace(/\s+/g, ' ').trim();
+    return { name: rest || String(name).trim(), loadKg: Number(m[2]) };
+  }
+
+  // All exercises of a workout with base name, unit and added load.
+  function workoutExerciseRows(w) {
+    return workoutExercises(w).map(e => {
+      const sl = splitLoad(baseExerciseName(e.name));
+      const sets = (e.sets || []).filter(s => setUnitOf(s));
+      const unit = sets.some(s => setUnitOf(s) === 's') && !sets.some(s => setUnitOf(s) === 'reps') ? 's' : 'reps';
+      let load = sl.loadKg;
+      sets.forEach(s => { if (s.weight_kg != null && isFinite(Number(s.weight_kg))) load = Math.max(load || 0, Number(s.weight_kg)); });
+      const vals = sets.map(setValue).filter(v => v > 0);
+      return { name: baseExerciseName(sl.name), loggedName: e.name, unit, loadKg: load, sets: vals };
+    }).filter(r => r.name && r.sets.length);
+  }
+
+  function exerciseBaseNames(data) {
+    const count = {};
+    (data.workouts || []).forEach(w => workoutExerciseRows(w).forEach(r => { count[r.name] = (count[r.name] || 0) + 1; }));
+    return Object.keys(count).sort((a, b) => count[b] - count[a] || (a < b ? -1 : 1));
+  }
+
+  // Per-date progress for one base exercise: best set, total, best added load.
+  function exerciseTrend(data, name) {
+    const want = baseExerciseName(splitLoad(name).name);
+    const byDate = {};
+    (data.workouts || []).forEach(w => workoutExerciseRows(w).forEach(r => {
+      if (r.name !== want) return;
+      const cur = byDate[w.date] || { date: w.date, best: 0, total: 0, unit: r.unit, loadKg: null, sets: 0 };
+      cur.best = Math.max(cur.best, Math.max.apply(null, r.sets));
+      cur.total += r.sets.reduce((a, b) => a + b, 0);
+      cur.sets += r.sets.length;
+      if (r.loadKg != null) cur.loadKg = Math.max(cur.loadKg || 0, r.loadKg);
+      byDate[w.date] = cur;
+    }));
+    return Object.values(byDate).sort((a, b) => (a.date < b.date ? -1 : 1));
+  }
+
+  // Personal bests per base exercise (+ unit). A record only counts as a PR if an earlier session exists.
+  function personalBests(data, today) {
+    today = today || todayLocal();
+    const ws = weekStart(today), we = addDays(ws, 6);
+    const map = {};
+    (data.workouts || []).slice().sort((a, b) => (a.date < b.date ? -1 : 1)).forEach(w => workoutExerciseRows(w).forEach(r => {
+      const key = r.name + '|' + r.unit;
+      const cur = map[key] || { name: r.name, unit: r.unit, sessions: [], best: 0, bestDate: null, bestLoadKg: null, loadDate: null };
+      const best = Math.max.apply(null, r.sets);
+      cur.sessions.push({ date: w.date, best, loadKg: r.loadKg });
+      if (best > cur.best) { cur.best = best; cur.bestDate = w.date; }
+      if (r.loadKg != null && (cur.bestLoadKg == null || r.loadKg > cur.bestLoadKg)) { cur.bestLoadKg = r.loadKg; cur.loadDate = w.date; }
+      map[key] = cur;
+    }));
+    return Object.values(map).map(x => {
+      const earlier = x.sessions.filter(s => s.date < x.bestDate);
+      const prevBest = earlier.length ? Math.max.apply(null, earlier.map(s => s.best)) : null;
+      const loadsBefore = x.sessions.filter(s => s.date < x.loadDate && s.loadKg != null);
+      return {
+        name: x.name, unit: x.unit, best: x.best, bestDate: x.bestDate, sessions: x.sessions.length,
+        previousBest: prevBest,
+        isRecord: prevBest != null && x.best > prevBest,
+        newThisWeek: prevBest != null && x.best > prevBest && inRange(x.bestDate, ws, we),
+        bestLoadKg: x.bestLoadKg, loadDate: x.loadDate,
+        newLoadThisWeek: x.bestLoadKg != null && loadsBefore.length > 0 && inRange(x.loadDate, ws, we) &&
+          x.bestLoadKg > Math.max.apply(null, loadsBefore.map(s => s.loadKg))
+      };
+    }).sort((a, b) => b.sessions - a.sessions || (a.name < b.name ? -1 : 1));
+  }
+
+  // Day-by-day nutrition for the last `days` days (oldest first). Unlogged days have logged=false.
+  function nutritionTrend(data, endDate, days) {
+    days = days || 14;
+    endDate = endDate || todayLocal();
+    const st = data.settings || DEFAULT_SETTINGS;
+    const out = [];
+    for (let i = days - 1; i >= 0; i--) {
+      const d = addDays(endDate, -i);
+      const t = dayTotals(data, d);
+      out.push({
+        date: d, logged: t.items.length > 0, items: t.items.length,
+        proteinG: t.proteinG, kcal: t.kcal,
+        proteinHit: t.items.length > 0 && t.proteinG >= st.proteinTargetG,
+        kcalStatus: !t.items.length ? 'none' : t.kcal < st.kcalTargetMin ? 'under' : t.kcal <= st.kcalTargetMax ? 'in-range' : 'over'
+      });
+    }
+    const logged = out.filter(x => x.logged);
+    const avg = arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
+    return {
+      days: out,
+      loggedDays: logged.length,
+      avgProteinG: logged.length ? round1(avg(logged.map(x => x.proteinG))) : null,
+      avgKcal: logged.length ? Math.round(avg(logged.map(x => x.kcal))) : null,
+      proteinDaysHit: logged.filter(x => x.proteinHit).length,
+      kcalDaysInRange: logged.filter(x => x.kcalStatus === 'in-range').length,
+      proteinTarget: st.proteinTargetG, kcalMin: st.kcalTargetMin, kcalMax: st.kcalTargetMax
+    };
+  }
+
+  // Most recent distinct foods (by description + macros), newest first.
+  function recentFoods(data, limit) {
+    limit = limit || 8;
+    const seen = new Set(), out = [];
+    const food = (data.food || []).slice().reverse(); // stable: later-logged first within a date
+    food.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    for (const f of food) {
+      const desc = String(f.description || '').trim();
+      if (!desc) continue;
+      const key = desc.toLowerCase().replace(/\s+/g, ' ') + '|' + (Number(f.proteinG) || 0) + '|' + (Number(f.kcal) || 0);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ description: desc, proteinG: Number(f.proteinG) || 0, kcal: Number(f.kcal) || 0, meal: f.meal || '', date: f.date });
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  // Latest workout on an earlier date with the same plan day that has exercises (structured or parsed from notes).
+  function previousSession(data, day, beforeDate, exclude) {
+    const ws = (data.workouts || []).filter(w => w !== exclude && w.day === day && (!beforeDate || w.date < beforeDate));
+    for (let i = ws.length - 1; i >= 0; i--) {
+      const ex = workoutExercises(ws[i]);
+      if (ex.length) return { date: ws[i].date, day: ws[i].day, exercises: ex };
+    }
+    return null;
+  }
+
   // ---------- Base64 UTF-8 ----------
   function b64encode(str) {
     const bytes = new TextEncoder().encode(str);
@@ -826,7 +978,9 @@
     weekStreak, logStreak, proteinStreak, weeklyReport, volumeByExercise,
     parseWorkoutNotes, unparsedWorkouts, workoutExercises, canonicalExercise, structuredSets,
     estimateActivityKcal, dayActivityBurn, nutritionRings, restTracker, isTrainingDay, latestWeightKg, activityMet,
-    b64encode, b64decode, GitHubStore
+    b64encode, b64decode, GitHubStore,
+    shortDate, baseExerciseName, splitLoad, workoutExerciseRows, exerciseBaseNames, exerciseTrend, personalBests,
+    nutritionTrend, recentFoods, previousSession
   };
   if (typeof module === 'object' && module.exports) module.exports = L; else root.FitLogic = L;
 })(typeof window !== 'undefined' ? window : globalThis);
